@@ -4625,6 +4625,11 @@ async function boot() {
     else if(paused&&started&&!resume.hidden&&!resume.disabled&&performance.now()-lockLostAt>300)play();
     else pause();
   });
+  input.mouseSkipTarget=()=>{
+    const runtime=mission?.runtime,scene=runtime?.game.cutscene;
+    if(scene?.running)return scene.name;
+    return runtime?.offersSceneSkip?runtime.headName:undefined;
+  };
   const walkHeld=()=>input.down('AltLeft')||input.down('AltRight');
   weapons.meleeRunHeld=()=>{
     const {x,y}=input.axes();
@@ -5582,7 +5587,8 @@ async function boot() {
       // on its spline.
       if(cutscenes&&cutscenes.state==='loaded'&&cutsceneSceneReady()){
        const g=mission.runtime.game,wasRunning=cutscenes.running,m=mission;
-       cutscenes.update(scriptStepMs/1000,scriptStepMs/20,(key,ms)=>{if(g.showSubtitles)g.messages.addMessageJump(key,ms,1,true,gameTimeExact);},ms=>m.fadeCamera(ms,0,gameTimeExact));
+       const seconds=g.cutsceneTrack.sceneStepSeconds(cutscenes.track,cutscenes.timerSeconds,scriptStepMs/1000);
+       cutscenes.update(seconds,seconds*50,(key,ms)=>{if(g.showSubtitles)g.messages.addMessageJump(key,ms,1,true,gameTimeExact);},ms=>m.fadeCamera(ms,0,gameTimeExact));
        if(!wasRunning&&cutscenes.running&&cutscenes.track>=0)g.cutsceneTrack.play();
        // START_CUTSCENE already offers Skip before the first camera
        // update. A press in that interval belongs to this scene.

@@ -91,3 +91,21 @@ test('a stopped preload cannot make its beat track ready after the player leaves
  expect(t.reportedStatus).toBe(0);
  expect(host.calls).toEqual(['load 175','stop']);
 });
+
+test('cinematics follow their own live audio once across catch-up ticks',async()=>{
+ const t=new ScmCutsceneTrack(),host=fakeStream({beats:[],lengthMs:35000});
+ t.stream=host.stream;
+ const tick=1/30,step=(elapsed:number)=>t.sceneStepSeconds(705,elapsed,tick);
+ t.preloadCutsceneTrack(705);t.service(20);
+ expect(step(0)).toBe(tick);
+ host.arrive();await settle();t.service(20);t.play();t.service(20);
+ host.at(1200);
+ expect(step(1)).toBeCloseTo(0.2);
+ expect(step(1.2)).toBe(0);
+ expect(step(1.3)).toBe(0);
+ expect(t.sceneStepSeconds(703,1,tick)).toBe(tick);
+ t.pause(true);expect(step(1)).toBe(0);
+ t.pause(false);host.at(34000);expect(step(1)).toBe(0.25);
+ host.at(NaN);expect(step(1)).toBe(tick);
+ t.stop();expect(step(1)).toBe(tick);
+});

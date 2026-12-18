@@ -38,7 +38,9 @@ export class Input {
   private scriptMouseX=0;private scriptMouseY=0;
   private drag = false;
   /** Left-button press point and time, to tell a click from a camera drag. */
-  private press?: { at: number; moved: number; fired: boolean };
+  private press?: { at: number; moved: number; fired: boolean; scene?: string };
+  /** A click must begin and end in the same skippable scene. */
+  mouseSkipTarget?: () => string | undefined;
   /** Bumped by every key, button, wheel or mouse movement: CPad's last-touched time. */
   touches = 0;
   /** Letter keys in press order, for CCheat::AddToCheatString. */
@@ -82,8 +84,7 @@ export class Input {
       if (e.cancelable) e.preventDefault();
     }, { ...options, passive: false });
     canvas.addEventListener('mousedown', e => {
-      // Scene skipping and gameplay sample the same press at different points in a frame.
-      if(e.button===0){this.pressed.add('SceneSkip');this.drag=true;this.holdPhysical('MouseFire');this.press={at:performance.now(),moved:0,fired:false};}
+      if(e.button===0){this.drag=true;this.holdPhysical('MouseFire');this.press={at:performance.now(),moved:0,fired:false,scene:this.mouseSkipTarget?.()};}
       if(e.button===2)this.holdPhysical('MouseAim');
       if (e.button === 1) { e.preventDefault(); this.beginHold('MouseMiddle', 'physical', false); }
       canvas.focus();
@@ -94,7 +95,10 @@ export class Input {
         // SA's left button fires. Without pointer lock it also drags the camera, so a
         // short, nearly still press is the attack.
         const p=this.press;this.press=undefined;
-        if(p&&!p.fired&&document.pointerLockElement!==canvas&&p.moved<6&&performance.now()-p.at<350)this.queuePress('MouseClick');
+        if(p&&p.moved<6&&performance.now()-p.at<350){
+          if(p.scene&&p.scene===this.mouseSkipTarget?.())this.pressed.add('SceneSkip');
+          if(!p.fired&&document.pointerLockElement!==canvas)this.queuePress('MouseClick');
+        }
       }
       if(e.button===2)this.buttons.physical.delete('MouseAim');
       if (e.button === 1) this.buttons.physical.delete('MouseMiddle');
@@ -338,6 +342,7 @@ export class Input {
   /** Forget presses nobody consumed (CPad's "just down" lasts one frame): a key pressed during a pause or menu does
    * not act when play resumes. Held keys stay held. */
   dropPresses() {
+    if(this.press)this.press.scene=undefined;
     this.pressed.clear();
     this.retireReleases(this.frames);
     for (const turn of this.turns) if (turn.end !== Infinity) this.turns.delete(turn);

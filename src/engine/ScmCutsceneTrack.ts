@@ -105,6 +105,16 @@ export class ScmCutsceneTrack {
   if(this.status===S0||this.status===S1)return 'loading';
   return this.status===S2&&this.track?.silent?'unavailable':'ready';
  }
+ /** The browser keeps playing through clipped simulation frames. Follow only
+  * this movie's live stream. Catch-up ticks can share a single audio sample.
+  * Bound recovery after long stalls so one tick cannot jump to the ending. */
+ sceneStepSeconds(track:number,elapsed:number,fallback:number){
+  if(track<0||track!==this.trackId||this.status!==PLAYING||this.missionComplete||!this.track||this.track.silent)return fallback;
+  if(this.paused)return 0;
+  const heard=this.stream?.playedMs();
+  if(heard===undefined||!Number.isFinite(heard)||heard<0)return fallback;
+  return Math.max(0,Math.min(0.25,heard/1000-elapsed));
+ }
  /** IsCutsceneTrackActive. */
  get active(){return this.status!==S8;}
  /** GetCutsceneTrackStatus: 1 loading, 2 loaded, 3 playing, 4 stopping, else 0. */

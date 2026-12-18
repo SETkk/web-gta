@@ -269,3 +269,20 @@ test('hiding a touch button retires its turn even when the event is newer than t
   expect(input.vehicleSteering()).toBe(0);
  }finally{input.dispose();}
 });
+
+test('only a short click within one scene skips, even across mission frames',()=>{
+ const {input,canvas,target,move}=setup(false);
+ let scene:string|undefined;
+ input.mouseSkipTarget=()=>scene;
+ const down=()=>canvas.dispatchEvent(Object.assign(new Event('mousedown'),{button:0}));
+ const up=()=>{target.dispatchEvent(Object.assign(new Event('mouseup'),{button:0}));return input.consume('SceneSkip');};
+ try{
+  down();scene='INTRO1A';expect(up()).toBe(false);
+  down();expect(input.consume('SceneSkip')).toBe(false);
+  input.finishScriptFrame();move(10,0);expect(up()).toBe(false);
+  down();scene='INTRO1B';expect(up()).toBe(false);
+  down();input.dropPresses();expect(up()).toBe(false);
+  down();input.finishScriptFrame();expect(up()).toBe(true);
+  expect(input.consume('SceneSkip')).toBe(false);
+ }finally{input.dispose();}
+});
