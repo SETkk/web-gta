@@ -5,13 +5,13 @@ import type {WorldBike} from './WorldBike';
 import type {WorldBoat} from './WorldBoat';
 
 /** The physical target used by DestroyCar, independent of whether the boarding host supports its seats. */
-export type ScriptVehicleAttackTarget=Pick<WorldCar,'health'|'wrecked'|'disposed'|'boundRadius'|'damage'>&{car:{body:RAPIER.RigidBody}};
+export type ScriptVehicleAttackTarget=Pick<WorldCar,'health'|'wrecked'|'disposed'|'boundRadius'|'damage'>&{car:{body:RAPIER.RigidBody};isBike?:boolean};
 const targets=new WeakMap<object,ScriptVehicleAttackTarget>();
 export function scriptVehicleAttackTarget(vehicle:WorldCar|WorldBike|WorldBoat|WorldPlane):ScriptVehicleAttackTarget{
  if(vehicle instanceof WorldCar)return vehicle;
  const previous=targets.get(vehicle);if(previous)return previous;
  const target:ScriptVehicleAttackTarget={
-  car:{body:vehicle.body},
+  car:{body:vehicle.body},get isBike(){return 'isBike' in vehicle&&vehicle.isBike;},
   get health(){return vehicle.health;},get wrecked(){return vehicle.wrecked;},get disposed(){return vehicle.disposed;},
   get boundRadius(){return vehicle.assets.collision!.bounds.radius;},
   damage(amount,collider,explosive=false,direction,options={}){

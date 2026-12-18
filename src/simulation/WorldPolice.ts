@@ -6,7 +6,7 @@ import {DIE_IN_CAR_OFFSET_MS,canPedStepOutCar} from '../vehicle/nativeDieInCar';
 import {EVENT,type SeatedVehicleEvent} from '../ped/nativeDecisionMaker';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {healthAfter,spendPedArmour} from '../ped/damage';
-import {copArmour,type PedVitals} from '../ped/nativeCopVitals';
+import {copArmour,copGunProfile,type PedVitals} from '../ped/nativeCopVitals';
 import type {ShotCreator} from '../weapons/WeaponSystem';
 import {openStaticWorld} from '../assets/staticWorldArchive';
 import {worldPaths} from '../assets/worldPaths';
@@ -72,25 +72,28 @@ export function chooseRoadblockCarModel(defaultCar:number,wanted:number,isReside
  const special=required&4?433:required&2?490:required&1?427:undefined;
  return special!==undefined&&isResident(special)?special:defaultCar;
 }
+function officerLoadout(model:string,weapon:number){
+ return {model,weapon,accuracy:copGunProfile(model).accuracy};
+}
 function roadblockMember(modelId:number,level:number){
  switch(modelId){
-  case 427:return {model:'swat',weapon:28,accuracy:68};
-  case 490:return {model:'fbi',weapon:29,accuracy:76};
-  case 433:return {model:'army',weapon:31,accuracy:84};
-  default:return {model:DEFAULT_COP_MODEL[level],weapon:22,accuracy:60};
+  case 427:return officerLoadout('swat',28);
+  case 490:return officerLoadout('fbi',29);
+  case 433:return officerLoadout('army',31);
+  default:return officerLoadout(DEFAULT_COP_MODEL[level],22);
  }
 }
 /** CPopulation::AddPedInCar crews and CCopPed loadouts (weapon, model, shooting
  * accuracy) per law vehicle: street 60, SWAT 68, FBI 76, army 84. */
 export function policeCrew(modelId:number,level:number,wanted:number,random:()=>number,cityModel:string=DEFAULT_COP_MODEL[Math.max(0,Math.min(3,level))]){
- const city={model:cityModel,weapon:22,accuracy:60};
+ const city=officerLoadout(cityModel,22);
  switch(modelId){
-  case 427:return {seats:4,member:{model:'swat',weapon:28,accuracy:68}};
-  case 490:return {seats:4,member:{model:'fbi',weapon:29,accuracy:76}};
-  case 432:return {seats:1,member:{model:'army',weapon:31,accuracy:84}};
+  case 427:return {seats:4,member:officerLoadout('swat',28)};
+  case 490:return {seats:4,member:officerLoadout('fbi',29)};
+  case 432:return {seats:1,member:officerLoadout('army',31)};
   // CCarAI::AddPoliceCarOccupants: the Barracks shares the city cars' case. A partner rides above one star, else one
   // time in two; above two stars the driver carries a shotgun one time in four, or else the partner.
-  case 433:default:{const seats=wanted>=2||random()<.5?2:1,shotgunSeat=wanted>2?random()<.25?0:seats>1&&random()<.25?1:undefined:undefined;return {seats,member:modelId===433?{model:'army',weapon:31,accuracy:84}:city,shotgunSeat};}
+  case 433:default:{const seats=wanted>=2||random()<.5?2:1,shotgunSeat=wanted>2?random()<.25?0:seats>1&&random()<.25?1:undefined:undefined;return {seats,member:modelId===433?officerLoadout('army',31):city,shotgunSeat};}
  }
 }
 /** CCarAI::FindPoliceCarSpeedForWantedLevel in car AI speed units (60 × units per frame). */
@@ -760,7 +763,7 @@ export class WorldPolice {
   if(special&&car.modelId!==599&&!this.responseResident(u.member.model)){
    const city=this.defaultOfficerModel();
    if(!city)return;
-   u.member={model:city,weapon:22,accuracy:60};
+   u.member=officerLoadout(city,22);
    u.seatArmour?.fill(copArmour(u.member.model));
   }
   u.roadblockGuards=undefined;

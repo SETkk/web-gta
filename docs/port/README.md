@@ -38,6 +38,16 @@ The reference for patrol entry, animation sequencing and reversal is [FollowPatr
 [FollowNodeRoute](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskComplexFollowNodeRoute.cpp) distinguishes intermediate nodes from the final approach.
 [CutsceneMgr](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/CutsceneMgr.cpp) distinguishes a skip from normal completion. These PC references help interpret the mobile data.
 
+### Pedestrian combat, pursuit and placement
+
+Run `node scripts/research/benchmark-pedestrians.mjs "$before"` and then `node scripts/research/benchmark-pedestrians.mjs` using the source snapshot above. The script times searches on a synthetic street grid with blocked placements, a full four-officer pursuit roster, and seeded pistol rays. Compare probe counts, roster size and the endpoint checksum before interpreting timings. These workloads exclude renderer, streaming and live collision costs.
+
+- [CCopPed](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Entity/Ped/CopPed.cpp) sets accuracy and shooting rate separately. The character model selects the defaults. Mission commands may override them independently.
+- [CWeapon](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Weapon.cpp) selects range from the actual target. The mobile spread formula in `npcGun.ts` and packaged weapon data determine the shot line. The seeded torso test measures dispersion in isolation. Real hit rates also depend on cover, movement, animation and body geometry.
+- [KillPedOnFootArmed](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskComplexKillPedOnFootArmed.cpp) uses actor distance and the victim’s approach when switching from seek to fire. The browser checks active lines each tick so newly placed walls interrupt fire immediately. The PC reference can reuse a clear sight check for five seconds.
+- [EventHandler](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Events/EventHandler.cpp) assigns an NPC chase its own seek task. [CWanted](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Wanted.cpp) governs displacement from player pursuit. Test both task ownership and distance ties.
+- [Population](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Population.cpp) supplies the visibility bands. The browser rechecks placement after loading a model because the crowd can move during the request.
+
 ### Reading a sweep
 
 Each result includes an `alignment` record. Set `SWEEP_VERIFY_ALIGNMENT=1` for a strict integration check. It disables automatic skipping during the measured mission and fails after writing the report if any issue remains. Use `SWEEP_FULL_CUTSCENES=1` alone to collect evidence without requiring a pass.

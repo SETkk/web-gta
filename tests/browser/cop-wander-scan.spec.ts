@@ -358,3 +358,41 @@ test('INTRO1 can suspend ambient NPC pursuits and allow them again at cleanup',a
  });
  expect(result).toEqual({active:true,stopped:true,resumed:true,sameLevel:true});
 });
+
+test('idle police skip combat rays, a clear firing position holds and a wall forces a seek',async({page})=>{
+ await page.goto('/models.html');
+ const result=await page.evaluate(async()=>{
+  const [{WorldPedestrians},{WantedSystem},{Simulation},{THREE,RAPIER}]=await Promise.all([
+   '/src/simulation/WorldPedestrians.ts','/src/simulation/WantedSystem.ts','/src/simulation/Simulation.ts','/tests/fixtures/native-render-dependencies.ts',
+  ].map(path=>import(/* @vite-ignore */ path)));
+  await RAPIER.init();
+  const sim=new Simulation(),law=new WantedSystem();
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(200,.5,200).setTranslation(2490,12,1680));
+  sim.respawn={x:2490,y:12.55,z:1670};sim.resetPlayer();sim.world.step();sim.player.grounded=true;
+  const crowd=new WorldPedestrians(sim,new THREE.Scene(),new URL('/play/world/',location.href).href,()=>undefined,law);
+  try{
+   for(let i=0;i<300&&!crowd.catalog;i++)await new Promise(resolve=>setTimeout(resolve,20));
+   await crowd.catalog.loadAround(2490,1680);
+   const id=await crowd.spawnOfficer('lapd1',22,{x:2490,y:12.55,z:1680},Math.PI,undefined,84);
+   const cop=crowd.people.find((p:any)=>p.id===id);
+   if(!cop)throw Error('Missing test officer');
+   const tick=()=>{crowd.beforeStep(1/60,[]);sim.world.step();crowd.afterStep();};
+   const spot=crowd.spotTarget.bind(crowd),seek=crowd.seekStep.bind(crowd);
+   let rays=0,seeks=0;
+   crowd.spotTarget=(...args:unknown[])=>{rays++;return spot(...args);};
+   crowd.seekStep=(...args:unknown[])=>{seeks++;return seek(...args);};
+   for(let i=0;i<6;i++)tick();
+   const idle=rays;
+   law.setLevel(2);
+   for(let i=0;i<6;i++)tick();
+   const clear={engaged:cop.gunFight?.shooting,seeks,rays};
+   sim.world.createCollider(RAPIER.ColliderDesc.cuboid(3,3,.2).setTranslation(2490,14,1675));
+   sim.world.step();
+   for(let i=0;i<6;i++)tick();
+   return {idle,clear,blocked:cop.gunFight?.shooting,seeks,accuracy:cop.gunAccuracy,rate:cop.shootingRate};
+  }finally{crowd.dispose();sim.dispose();}
+ });
+ expect(result).toMatchObject({idle:0,clear:{engaged:true,seeks:0},blocked:false,accuracy:84,rate:30});
+ expect(result.clear.rays).toBeGreaterThan(0);
+ expect(result.seeks).toBeGreaterThan(0);
+});

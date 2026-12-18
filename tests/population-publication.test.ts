@@ -1748,3 +1748,59 @@ test('startup also fills attractors outside the normal hidden creation band',asy
  expect(await crowd.spawnAtAttractor({x:0,y:0,z:0})).toBe(true);
  expect(createPed).toHaveBeenCalledWith(expect.objectContaining({position:expect.objectContaining({x:35})}));
 });
+
+test('event chases and script tasks retain their officers until the task releases them',()=>{
+ const {crowd}=population(),cop=(x:number)=>({actor:{player:{position:{x,y:0,z:0}}},officer:true,health:100});
+ const busy={...cop(2),chase:{seconds:30}},scripted={...cop(3),order:{kind:'followRoute'}},free=cop(9);
+ crowd.people=[busy,scripted,free];crowd.pursuers=new Set();
+ crowd.law={level:1,native:{maxCopsInPursuit:1}};
+ crowd.stepPursuitRoster();
+ expect([...crowd.pursuers]).toEqual([free]);
+ expect(busy.chase.seconds).toBe(30);
+ crowd.clearCopSeek(busy);
+ crowd.stepPursuitRoster();
+ expect([...crowd.pursuers]).toEqual([busy]);
+});
+
+test('pedestrian block culling preserves native north, boundary candidates and the vehicle prefix',()=>{
+ const {crowd}=population();
+ const nodes=Array.from({length:96},(_,n)=>({kind:n<29?'vehicle':'pedestrian',linkCount:1,
+  position:[n<32?10:n<64?1000:25,120,0],switchedOff:n===31}));
+ const bounds=[10,1000,25].map(x=>({min:[x,120,0],max:[x,120,0]}));
+ const areas=new Map([[1,{vehicleCount:29,nodes,nodeBounds:bounds}]]);
+ expect(crowd.spawnNodes(areas,{x:0,z:-120},10,25)).toEqual([nodes[29],nodes[30],...nodes.slice(64)]);
+ expect(crowd.spawnNodes(areas,{x:0,z:120},10,25)).toEqual([]);
+});
+
+test('street spacing accounts for overpasses and pedestrians arriving while a model loads',async()=>{
+ const {crowd,createPed}=startupPopulation(true,20);
+ crowd.people=[{actor:{player:{position:{x:20,y:8,z:0}}}}];
+ expect(crowd.nearStreetPed(20,0,0)).toBe(false);
+ crowd.people=[];
+ crowd.catalog.character=async()=>{
+  crowd.people.push({actor:{player:{position:{x:21,y:0,z:0}}}});
+  return {};
+ };
+ crowd.update(1000,1);
+ await vi.waitFor(()=>expect(crowd.busy).toBe(false));
+ expect(crowd.error).toBeUndefined();
+ expect(crowd.people).toHaveLength(1);
+ expect(createPed).not.toHaveBeenCalled();
+});
+
+test('an officer in another area cannot occupy the only active pursuit slot or shoot across an interior transition',()=>{
+ const {crowd}=population(),cop=(x:number)=>({actor:{player:{position:{x,y:0,z:0}}},officer:true,health:100,outsideArea:false});
+ const street=cop(1),inside=cop(10);
+ crowd.people=[street,inside];crowd.pursuers=new Set([street]);
+ crowd.law={level:1,native:{maxCopsInPursuit:1}};
+ street.outsideArea=true;
+ crowd.stepPursuitRoster();
+ expect([...crowd.pursuers]).toEqual([inside]);
+ expect(crowd.canJoinPursuit(street)).toBe(false);
+ expect(crowd.nearStreetPed(1,0,0)).toBe(false);
+ crowd.law.level=0;
+ Object.assign(inside,{criminalTarget:street,gunFight:{shooting:true}});
+ crowd.stepCopCriminalTask(inside);
+ expect(inside).not.toHaveProperty('criminalTarget',street);
+ expect((inside as any).gunFight).toBeUndefined();
+});

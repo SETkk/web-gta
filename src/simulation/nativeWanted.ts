@@ -23,27 +23,32 @@ export interface WantedDecayContext {
 /** CWanted::ComputePursuitCopToDisplace: replace a strictly farther cop, but none within one unit. */
 export function updatePursuitRoster<T>(roster:Set<T>,candidates:ReadonlyMap<T,number>,capacity:number,canJoin:(cop:T,distanceSq:number)=>boolean,onDisplaced?:(cop:T)=>void){
  for(const cop of roster)if(!candidates.has(cop))roster.delete(cop);
- const farthestBeyond=(threshold:number)=>{
-  let match:{cop:T}|undefined;
-  for(const cop of roster){
-   const distanceSq=candidates.get(cop)!;
-   if(distanceSq>threshold){match={cop};threshold=distanceSq;}
+ let cutoff=-1,displaced:T|undefined;
+ function findFarthest(){
+  cutoff=1;
+  for(const member of roster){
+   const d=candidates.get(member)!;
+   if(d>cutoff){displaced=member;cutoff=d;}
   }
-  return match;
- };
+ }
  while(roster.size>capacity){
   // The native eviction loop has no candidate if everyone is within one unit.
   // Still enforce the cap in that case, keeping the earliest admitted officers.
-  const match=farthestBeyond(1);
-  if(match){roster.delete(match.cop);onDisplaced?.(match.cop);}
+  findFarthest();
+  if(cutoff>1){roster.delete(displaced!);onDisplaced?.(displaced!);}
   else for(const cop of [...roster].slice(capacity)){roster.delete(cop);onDisplaced?.(cop);}
  }
+ // The most distant incumbent stays the same until a candidate actually joins.
+ cutoff=-1;
  for(const [cop,distanceSq] of candidates){
   if(roster.has(cop)||!capacity)continue;
-  const match=roster.size===capacity?farthestBeyond(Math.max(1,distanceSq)):undefined;
+  if(roster.size===capacity){
+   if(cutoff<0)findFarthest();
+   if(cutoff<=Math.max(1,distanceSq))continue;
+  }
   // WanderCop checks vacancy or displacement before it creates the speed-gated pursuit task.
-  if(roster.size===capacity&&!match||!canJoin(cop,distanceSq))continue;
-  if(match){roster.delete(match.cop);onDisplaced?.(match.cop);}
+  if(!canJoin(cop,distanceSq))continue;
+  if(roster.size===capacity){roster.delete(displaced!);onDisplaced?.(displaced!);cutoff=-1;}
   roster.add(cop);
  }
 }

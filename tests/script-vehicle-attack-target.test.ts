@@ -48,3 +48,10 @@ for(const Vehicle of[WorldBike,WorldBoat,WorldPlane])for(const protectedNow of[f
 test('an unrelated collider or disposed vehicle does not consume the NPC hit dispatch',()=>{
  const dispatch=(WorldPedestrians.prototype as any).damageOtherVehicle,collider={handle:1,parent:()=>({handle:2})};expect(dispatch.call({},collider,10,22,{})).toBe(false);expect(dispatch.call({otherVehicleForBody:()=>({disposed:true})},collider,10,22,{})).toBe(false);expect(dispatch.call({}, {parent:()=>null},10,22,{})).toBe(false);
 });
+
+test('scripted targets distinguish a motorcycle from a quad for NPC shot range',()=>{
+ for(const type of ['bike','quad']){
+  const bike=Object.assign(Object.create(WorldBike.prototype),{assets:{vehicle:{type}}});
+  expect(scriptVehicleAttackTarget(bike).isBike).toBe(type==='bike');
+ }
+});

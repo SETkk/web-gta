@@ -50,14 +50,18 @@ export function stepNpcGun(state:NpcGunState,info:NativeWeaponInfo,reloadSeconds
   const frame=state.frameClock>=1/30;if(frame)state.frameClock%=1/30;
   fired=frame&&state.time>=loop.fire;
  }
- if(fired&&burst){
-  state.burstFired=true;
-  if(--state.burstLeft!<=0){state.burstLeft=0;state.burstFired=false;state.pause=npcBurstPause(info.fire==='projectile',burst.rate,burst.random);state.active=false;state.time=0;}
+ if(!fired)return false;
+ // An empty clip and the last shot of a burst can coincide. Both events end
+ // the same burst, so draw the next attack time once and pause after reload.
+ const empty=info.fire!=='camera'&&--state.rounds<=0;
+ if(empty){state.reload=reloadSeconds;state.active=false;state.time=0;}
+ if(burst){
+  if(empty||--state.burstLeft!<=0){
+   state.burstLeft=0;state.burstFired=false;state.active=false;state.time=0;
+   state.pause=npcBurstPause(info.fire==='projectile',burst.rate,burst.random);
+  }else state.burstFired=true;
  }
- // A reload drops what is left of the burst: back in FIREBURST the last command was RELOAD, so the attack timer restarts
- // and a fresh pause follows the reload.
- if(fired&&info.fire!=='camera'&&--state.rounds<=0){state.reload=reloadSeconds;state.active=false;state.time=0;if(burst){state.burstLeft=0;state.burstFired=false;state.pause=npcBurstPause(info.fire==='projectile',burst.rate,burst.random);}return true;}
- return fired;
+ return true;
 }
 /** CTaskSimpleUseGun's FIREBURST, separate from the rate-based GunControl bursts.
  * END_LEISURE stops queuing commands; an uninterrupted burst can finish. */
@@ -80,7 +84,7 @@ export const SHOTGUN_TYPES:ReadonlySet<number>=new Set([25,26,27]);
  * shooter's own movement does not enter. Renderer axes in and out (native x, y, z are x, −z, y). */
 export function npcShotEnd(start:{x:number;y:number;z:number},target:{x:number;y:number;z:number},info:{type:number;weaponRange:number;accuracy:number},accuracy:number,
  o:{targetIsPlayer?:boolean;targetSpeed?:number;rangeMultiplier?:number}={},random:()=>number=Math.random){
- const f=Math.fround,dx=target.x-start.x,dy=target.y-start.y,dz=target.z-start.z,length=Math.max(Math.hypot(dx,dy,dz),.01),reach=f(info.weaponRange*(o.rangeMultiplier??1));
+ const f=Math.fround,dx=target.x-start.x,dy=target.y-start.y,dz=target.z-start.z,length=Math.max(Math.sqrt(dx*dx+dy*dy+dz*dz),.01),reach=f(info.weaponRange*(o.rangeMultiplier??1));
  const end={x:start.x+dx/length*reach,y:start.y+dy/length*reach,z:start.z+dz/length*reach};
  let spread=SHOTGUN_TYPES.has(info.type)?0:f((100-accuracy)/info.accuracy);
  if(spread>0&&o.targetIsPlayer)spread=f(spread*(.8+.3*Math.min(o.targetSpeed??0,.33)/.33));
@@ -94,4 +98,28 @@ export const shotgunPelletCount=(type:number)=>type===27?8:15;
 export function shotgunPelletOffset(depth:number,random:()=>number=Math.random){
  const angle=random()*2*Math.PI-Math.PI,r=.2*depth+random()*.8*depth;
  return {across:Math.cos(angle)*r,up:Math.sin(angle)*r};
+}
+
+type Position={x:number;y:number;z:number};
+export type ShotTarget='player'|'bike'|'vehicle'|'ped'|'point';
+/** CWeapon::TargetWeaponRangeMultiplier and FireInstantHit. Only a player target
+ * receives player movement spread. A nearby pedestrian or coordinate never does. */
+export function npcTargetOptions(target:ShotTarget,playerSpeed=0,inNonBike=false){
+ return {targetIsPlayer:target==='player',targetSpeed:playerSpeed,
+  rangeMultiplier:target==='vehicle'||target==='player'&&inNonBike?3:1};
+}
+
+/** CTaskComplexKillPedOnFootArmed::CreateFirstSubTask and ControlSubTask.
+ * Use actor origins for range and the intended victim's motion for closing speed.
+ * A stationary order still obeys the outer firing range. */
+export function armedAttack(shooting:boolean,secondsSinceShot:number,range:number,stationary:boolean,
+ origin:Position,heading:number,target:{position:Position;previous:Position}){
+ const q=target.position,x=q.x-origin.x,y=q.y-origin.y,z=q.z-origin.z;
+ const d2=x*x+y*y+z*z,r2=range*range;
+ if(d2>=r2)return false;
+ if(stationary)return true;
+ if(shooting)return d2<r2/4||secondsSinceShot<2;
+ if(d2<=r2/16)return true;
+ if(d2>r2/4)return false;
+ return secondsSinceShot>=2||(q.x-target.previous.x)*Math.sin(heading)+(q.z-target.previous.z)*Math.cos(heading)<0;
 }

@@ -115,3 +115,13 @@ test('crouched firing uses loop2 timing when weapon.dat sets WEAPON_FLAG.crouchF
  expect(standFire).toBeCloseTo(.22,1);
  expect(crouchFire).toBeCloseTo(.55,1);
 });
+
+test('the last shot of a burst emptying the clip schedules only one pause',()=>{
+ const pistol=nativeWeaponInfo(data,22,1)!;
+ const state:NpcGunState={rounds:1,burstLeft:1,time:pistol.loop.fire-.005,active:true,reload:0};
+ let draws=0;
+ expect(stepNpcGun(state,pistol,1,.01,true,{rate:30,random:()=>{draws++;return .5;}})).toBe(true);
+ expect(draws).toBe(1);
+ expect(state).toMatchObject({rounds:0,reload:1,burstLeft:0,burstFired:false,active:false});
+ expect(state.pause).toBeCloseTo(2/1.2);
+});
