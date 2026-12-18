@@ -10885,7 +10885,7 @@ async function boot() {
                   const world=await openStaticWorld(new URL(`${import.meta.env.BASE_URL}play/world/`,location.href).href);
                   return !!(await loadWorldAnimationBlock(world,name));
                  },
-                 setPlayerControl:()=>{},
+                 setPlayerControl:control=>{if(control&&playerTasks.active)playerTasks.resumeControl(playerTaskBody());},
                  activateSaveMenu:()=>{
                   const point=queuedCheckpoint?.point;queuedCheckpoint=undefined;
                   openSaveMenu(point,true);

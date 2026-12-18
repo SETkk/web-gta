@@ -388,3 +388,28 @@ test('a timed duck holds its sequence step and releases on expiry, interruption 
  tasks.give({kind:'duck',crouch:true},b);
  expect(tasks.active).toBe(false);expect(changes.at(-1)).toBe(true);
 });
+
+test('returning the pad releases the placement hold after a shop exit, preserving other orders',async()=>{
+ const {scriptedPedOrder}=await import('../src/simulation/nativeScriptedPedTasks');
+ const scene={isPlayer:true,self:()=>({x:0,y:0,z:0}),ped:()=>undefined};
+ const tasks=new PlayerScriptTasks(world),b=body();
+ const stop=scriptedPedOrder({kind:'standStill',time:0},scene)!;
+ tasks.give(stop,b);
+ expect(tasks.step(10,b)).toEqual({kind:'hold'});
+ expect(tasks.active).toBe(true);
+ tasks.resumeControl(b);
+ expect(tasks.active).toBe(false);
+ expect(tasks.step(.02,b)).toBeUndefined();
+ for(const time of [-1,2000]){
+  tasks.give(scriptedPedOrder({kind:'standStill',time},scene)!,b);
+  tasks.resumeControl(b);
+  expect(tasks.step(.1,b)).toEqual({kind:'hold'});
+ }
+ tasks.giveSequence([stop,{kind:'standStill',seconds:1}],false,b);
+ tasks.resumeControl(b);
+ expect(tasks.progress).toBe(0);
+ tasks.give(stop,b);
+ tasks.give({kind:'standStill',seconds:1},b);
+ tasks.resumeControl(b);
+ expect(tasks.step(.1,b)).toEqual({kind:'hold'});
+});

@@ -199,6 +199,13 @@ export class PlayerScriptTasks{
  /** TASK_USE_MOBILE_PHONE with 0 (iOS 0x1001f7e34): the phone task found in his primary task, a sequence's step
   * too, is told to stop, and the sequence goes on to its next task. */
  stopPhone(body:PlayerTaskBody){if(this.running?.kind==='mobilePhone')this.next(body);}
+ /** A zero-time player placement hold ends when the script returns control. */
+ resumeControl(body:PlayerTaskBody){
+  const s=this.sequence;
+  if(!s||s.sequence)return;
+  const order=s.orders[s.at-1];
+  if(this.running?.kind==='standStill'&&order?.kind==='standStill'&&order.untilControl)this.next(body);
+ }
  /** GET_SEQUENCE_PROGRESS on the player: the index of the task his sequence is on, -1 without one. */
  get progress(){const s=this.sequence;return s?.sequence?s.at-1:-1;}
  /** CLEAR_CHAR_TASKS (and its immediate form) on the player: the task and any clip it ran go at once. */

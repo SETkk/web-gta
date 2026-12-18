@@ -12,7 +12,7 @@ export type ScriptedPedOrder=
  |{kind:'pickUpObject';take:()=>void}
  |{kind:'jetpack'}
  /** CTaskSimpleStandStill: stand where you are. `seconds` is Infinity for the looped form, which never ends. */
- |{kind:'standStill';seconds:number}
+ |{kind:'standStill';seconds:number;untilControl?:boolean}
  /** CTaskSimpleAchieveHeading: turn, at the ped's own heading rate, to a heading in degrees clockwise from north. */
  |{kind:'achieveHeading';degrees:number}
  /** CTaskSimpleSlideToCoord (iOS ProcessPed 0x10040d958): the ped is slid a share of the way left each frame toward the
@@ -190,7 +190,9 @@ export function scriptedPedOrder(task:ScmScriptedTask,world:ScriptedTaskWorld):S
   case 'useAtm':return {kind:'playAnim',file:'PED',name:'ATM',loop:false,keepLastFrame:false,seconds:Number.POSITIVE_INFINITY};
   // CTaskSimpleStandStill takes its time in milliseconds; a time of nothing is the looped form, which the
   // original builds from CTaskComplexBeStill and which ends only when something aborts it.
-  case 'standStill':return {kind:'standStill',seconds:task.time?seconds(task.time):Number.POSITIVE_INFINITY};
+  case 'standStill':
+   if(task.time===0&&world.isPlayer)return {kind:'standStill',seconds:Infinity,untilControl:true};
+   return {kind:'standStill',seconds:task.time?seconds(task.time):Infinity};
   // CTaskSimpleTriggerLookAt at the car: the head turns to where it is as the task starts.
   case 'lookAtVehicle':{const at=world.vehiclePosition?.(task.vehicle);return at&&{kind:'lookAtPoint',...at,seconds:seconds(task.time)};}
   case 'diveAndGetUp':return {kind:'diveAndGetUp',x:task.x,y:task.y,seconds:seconds(Math.max(0,task.time))};
