@@ -87,6 +87,13 @@ export async function rescue(page, input, dir) {
         }),
       };
     });
+  // An existing pistol skips the pickup, and exiting a vehicle can leave
+  // CJ unarmed. Select it through the same HUD control used during Catalyst.
+  for (let i = 0; i < 13 && (await team()).weapon !== 22; i++) {
+    await page.locator('.weapon-slot').tap({ timeout: 2500 });
+    await wait(300);
+  }
+  if ((await team()).weapon !== 22) throw Error('Pistol unavailable during rescue');
   console.log('team', JSON.stringify(await team()));
   for (let i = 0; i < 34; i++) {
     const s = await read('defense'),
@@ -125,9 +132,9 @@ export async function rescue(page, input, dir) {
       if (Math.abs(diff) < 0.095) break;
       await input.look(Math.max(-240, Math.min(172, diff / 0.0048)), 0);
     }
-    await wait(760);
+    await wait(500);
     if (i % 2 === 0) await shot('aim8-' + i);
-    await input.hold('Fire', () => wait(840));
+    await input.hold('Fire', () => wait(1280));
     await wait(115);
     if (i % 2 === 1) {
       const again = await team();
