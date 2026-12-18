@@ -81,7 +81,11 @@ export async function driveThru(page, input, dir) {
     (s) => s.offset > 6300 && s.control && !s.fade && s.ride,
   );
   // Stay in range so the two armed passengers can engage the other car.
-  let at = 0;
+  // Follow the streets the target actually drove. Steering at its current
+  // position cuts through buildings when it rounds a corner ahead of us.
+  const trail = [];
+  const gap = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  let at = 0, stuck, reverseUntil = 0;
   await until(
     'pursuit',
     (s) => (s.offset >= 9366 && s.offset < 10900) || s.brief === 'TW2_Z' || !s.mission || !s.ride,
@@ -94,9 +98,12 @@ export async function driveThru(page, input, dir) {
       if (!p.enemy || !s.car || !s.control) return input.drive([], false);
       const e = p.enemy,
         { fx, fy, speed, rate } = s.car;
-      const dx = e.x - s.p.x,
-        dy = e.y - s.p.y,
-        d = Math.hypot(dx, dy);
+      if (!trail.length || gap(trail.at(-1), e) > 3) trail.push(e);
+      while (trail.length && gap(trail[0], s.p) < 10) trail.shift();
+      const goal = trail[0] ?? e;
+      const dx = goal.x - s.p.x,
+        dy = goal.y - s.p.y,
+        d = gap(e, s.p);
       const angle = Math.atan2(fx * dy - fy * dx, fx * dx + fy * dy);
       const steer = angle - rate * 0.32;
       const keys = steer > 0.12 ? ['ArrowLeft'] : steer < -0.12 ? ['ArrowRight'] : [];
@@ -107,7 +114,16 @@ export async function driveThru(page, input, dir) {
       );
       if (speed > limit + 1.3) keys.push('Space');
       else if (speed < limit) keys.push('KeyW');
-      await input.drive(keys, true);
+      if (speed < 0.6 && d > 10) stuck ??= s.ms;
+      else stuck = undefined;
+      if (stuck !== undefined && s.ms - stuck > 1200) {
+        reverseUntil = s.ms + 950;
+        stuck = undefined;
+      }
+      await input.drive(
+        s.ms < reverseUntil ? ['KeyS', steer > 0 ? 'ArrowRight' : 'ArrowLeft'] : keys,
+        true,
+      );
     },
     120000,
   );
