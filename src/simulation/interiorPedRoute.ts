@@ -25,7 +25,7 @@ export function planInteriorPedRoute(world:InteriorRouteWorld,from:FloorPoint,to
  const direct=distance(from,to);
  if(!Number.isFinite(direct)||direct<=INTERIOR_ROUTE_POINT_RADIUS||world.clear(from,to))return undefined;
  // Outdoor formation recovery runs during movement. Bound it to one coarse search.
- if(localLimit!==undefined)return searchGrid(world,from,to,GRID_STEP*2,localLimit)??undefined;
+ if(localLimit!==undefined)return searchGrid(world,from,to,GRID_STEP*2,localLimit,true)??undefined;
  const fine=searchGrid(world,from,to,GRID_STEP,SEARCH_LIMIT);
  // A route through several rooms can reach the fine-grid budget before finding the passage. Try a coarser grid
  // in that case, with the same floor and capsule sweeps on every edge.
@@ -33,7 +33,7 @@ export function planInteriorPedRoute(world:InteriorRouteWorld,from:FloorPoint,to
 }
 
 /** Null means the frontier was cut short. Undefined means it ran out of reachable cells. */
-function searchGrid(world:InteriorRouteWorld,from:FloorPoint,to:FloorPoint,step:number,limit:number):FloorPoint[]|null|undefined{
+function searchGrid(world:InteriorRouteWorld,from:FloorPoint,to:FloorPoint,step:number,limit:number,shortDetour=false):FloorPoint[]|null|undefined{
  const key=(column:number,row:number)=>`${column}:${row}`;
  const first:RouteCell={column:0,row:0,point:from,cost:0,estimate:distance(from,to)};
  const cells=new Map<string,RouteCell|null>([[key(0,0),first]]),frontier=[first];
@@ -42,13 +42,17 @@ function searchGrid(world:InteriorRouteWorld,from:FloorPoint,to:FloorPoint,step:
   for(let i=1;i<frontier.length;i++)if(frontier[i].estimate<frontier[best].estimate)best=i;
   const current=frontier[best],last=frontier.pop()!;
   if(best<frontier.length)frontier[best]=last;
-  if(distance(current.point,to)<=step*1.5&&world.clear(current.point,to)){
+  // Outdoor recovery often clears a fence after a few sideways steps.
+  // Stop expanding once the remaining leg passes the same collision checks.
+  // Limit long probes on dead ends. The initial direct leg already failed.
+  const probe=shortDetour&&visited>0&&visited<=4;
+  if(current!==first&&(probe||distance(current.point,to)<=step*1.5)&&world.clear(current.point,to)){
    const route=[to];
    for(let cell:RouteCell|undefined=current;cell?.previous;cell=cell.previous)route.push(cell.point);
    route.reverse();
    const points:FloorPoint[]=[];
    for(let start=from,index=0;index<route.length;){
-    let end=route.length-1;
+    let end=route.length-(start===from?2:1);
     while(end>index&&!world.clear(start,route[end]))end--;
     start=route[end];points.push(start);index=end+1;
    }

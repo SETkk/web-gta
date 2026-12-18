@@ -37,3 +37,19 @@ test('a straight walk skips the search and a partition with no opening yields no
  const solidPartition={floor:()=>0,clear:(a:typeof from,b:typeof to)=>(a.z<2.5)===(b.z<2.5)};
  expect(planInteriorPedRoute(solidPartition,from,to)).toBeUndefined();
 });
+
+test('a blocked outdoor follower stops searching once it has a clear leg to the leader',()=>{
+ const leader={x:0,y:0,z:15};
+ let probes=0;
+ const world={floor:()=>0,clear:(a:typeof from,b:typeof from)=>{
+  probes++;
+  // A short barrier just ahead requires a sideways step.
+  if((a.z<.2)===(b.z<.2))return true;
+  return Math.abs(a.x+(b.x-a.x)*(.2-a.z)/(b.z-a.z))>.8;
+ }};
+ const path=planInteriorPedRoute(world,from,leader,160);
+ expect(path).toHaveLength(2);
+ expect(path?.at(-1)).toEqual(leader);
+ expect(probes).toBeLessThan(20);
+ expect(path?.every((point,i)=>world.clear(path[i-1]??from,point))).toBe(true);
+});
