@@ -180,3 +180,30 @@ test('the chase passenger tracks a moving target with the gun hand between burst
  expect(delta(1)).toBeGreaterThan(.15);
  expect(delta(2)).toBeLessThan(.01);
 });
+
+test('the passenger muzzle is dark at rest and goes dark again between shots',async({page})=>{
+ const {car,ped}=await introPassenger(page);
+ const result=await page.evaluate(async({car,ped})=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),w=m.runtime.world,b=m.vehicles.entity(car);
+  const r=m.peds.entity(ped),key=`script:${b.car.body.handle}:${r.seat}`;
+  const target=b.worldPoint({x:10,y:0,z:.75});
+  w.givePedScriptedTask(ped,{kind:'driveBy',targetPed:-1,targetVehicle:-1,x:target.x,y:-target.z,z:target.y,
+    radius:100,type:4,rightHandCarSeat:true,fireRate:0},0x0713);
+  const start=g.gameTimeMs();
+  let idle=false,lit=false,off=false;
+  while(g.gameTimeMs()-start<12000&&!off){
+   await new Promise(requestAnimationFrame);
+   const gun=g.occupants().views.get(key)?.gun,d=r.driveBy;
+   if(!gun?.flashes.length||!d)continue;
+   const visible=gun.flashes.some((material:{visible:boolean})=>material.visible);
+   if(!d.shots){
+    if(visible)throw Error('Flash visible before first shot');
+    if(g.gameTimeMs()-start>500){idle=true;d.fireRate=80;}
+   }else if(visible){
+    lit=true;d.fireRate=0;
+   }else if(lit&&d.shotAge>=.06)off=true;
+  }
+  return {idle,lit,off};
+ },{car,ped});
+ expect(result).toEqual({idle:true,lit:true,off:true});
+});

@@ -31,7 +31,7 @@ export const DRIVEBY_LIFETIME = 35;
 export const DRIVEBY_ATTACK_RANGE = 26;
 interface Shooter {
   model:string;gun:{model:DffModel;textures:ModelTexture[]}|undefined;
-  gunState:NpcGunState;side:'left'|'right';seconds:number;shots:number;
+  gunState:NpcGunState;side:'left'|'right';seconds:number;shots:number;lastShot?:number;
 }
 interface AttackCar {car:WorldCar;gang:number;driver:string;shooter:Shooter;mission:'approach'|'attack'|'leave';seconds:number;leaveAt:number;
  /** CPed health under the player's bullets, the driver's 2000 ms coast after the fatal shot (CTaskComplexDieInCar) and the dead seats. */
@@ -280,7 +280,7 @@ export class GangDriveBy {
     if(seat&&!car.driverOut&&(!car.wrecked||u.driverDead))out.push({key:`driveby-driver:${car.car.body.handle}`,car,model:u.driver,local:seat,clip:u.driverDead?'car_dead_lhs':sitClip(car.modelFlags,true),seconds:u.driverDead?1e6:0,scorched:u.driverScorched});
     const right=u.shooterGone?undefined:u.car.seat('right'),clipName=u.shooter.side==='left'?'gang_drivebylhs':'gang_drivebyrhs',clip=this.clips.get(clipName);
     if(right&&u.shooterDead)out.push({key:`driveby-shooter:${car.car.body.handle}`,car,model:u.shooter.model,local:right,clip:'car_dead_rhs',seconds:1e6,scorched:u.shooterScorched});
-    else if(!car.wrecked&&right&&clip&&clip.duration>0)out.push({key:`driveby-shooter:${car.car.body.handle}`,car,model:u.shooter.model,local:right,clip:clipName,seconds:u.shooter.seconds%clip.duration,animation:clip,gun:u.shooter.gun});
+    else if(!car.wrecked&&right&&clip&&clip.duration>0)out.push({key:`driveby-shooter:${car.car.body.handle}`,car,model:u.shooter.model,local:right,clip:clipName,seconds:u.shooter.seconds%clip.duration,animation:clip,gun:u.shooter.gun,shotAge:u.shooter.lastShot===undefined?undefined:this.seconds-u.shooter.lastShot});
    }
    return out;
   }
@@ -398,7 +398,7 @@ export class GangDriveBy {
      const seat=car.seat('right');if(seat)return car.worldPoint(seat);
     }};
     const seated=this.seatedShot?.(muzzle,direction,lineLength,car,shot?.collider.parent(),{distance:tyre?.t??reach,tyre:!!tyre,shooter});
-    const end=muzzle.clone().addScaledVector(direction,seated?.t??tyre?.t??reach);s.shots++;
+    const end=muzzle.clone().addScaledVector(direction,seated?.t??tyre?.t??reach);s.shots++;s.lastShot=this.seconds;
     this.onShot?.(muzzle,end,info.type,!!shot||!!tyre||!!seated);
     const finish=shot&&!tyre&&!seated?this.prepareBulletImpact?.(shot,end,info.type,direction,shooter):undefined;let accepted=false;
     if(seated)seated.hit(info.damage,info.type);

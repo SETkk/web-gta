@@ -22,7 +22,7 @@ export interface OccupantPose {carAim?:{x:number;y:number;z:number};key:string;c
  insideVehicle?:boolean;
  partials?:readonly {clip:string;amount:number;seconds:number;animation:NativeAnimation}[];
  /** A turn about the vertical off the vehicle's own heading (an attached ped facing its side). */
- headingOffset?:number;scorched?:boolean;gun?:{model:Parameters<typeof modelObject>[0];textures:Parameters<typeof modelObject>[1]}}
+ headingOffset?:number;scorched?:boolean;shotAge?:number;gun?:{model:Parameters<typeof modelObject>[0];textures:Parameters<typeof modelObject>[1]}}
 type SeatMotion=Pick<OccupantPose,'clip'|'animation'|'seconds'|'partials'>;
 type FindRideClip=(block:string,name:string)=>NativeAnimation|undefined;
 
@@ -49,7 +49,7 @@ export function seatedMotion(base:SeatMotion|undefined,action?:{clip:string;anim
 export class VehicleOccupants {
  private catalog?:Awaited<ReturnType<typeof openWorldPedestrians>>;
  private views=new Map<string,{view:NativeCharacter;model:number|string;contactVehicle?:OccupantVehicle;contact?:number;
-  gun?:{model:unknown;root:ReturnType<typeof modelObject>['root'];dispose:()=>void}}>();
+  gun?:{model:unknown;root:ReturnType<typeof modelObject>['root'];flashes:{visible:boolean}[];dispose:()=>void}}>();
  private readonly vehicleLight=new Map<OccupantVehicle,number>();
  private named=new Map<string,CharacterSource>();
  private disposed=false;
@@ -86,7 +86,7 @@ export class VehicleOccupants {
    if(scorched!==undefined)return [{key:`driver:${car.car.body.handle}`,car,model:this.driverModel(car),local:seat,clip:'car_dead_lhs',seconds:dead?.duration??1e6,animation:dead,scorched}];
    return [{key:`driver:${car.car.body.handle}`,car,model:this.driverModel(car),local:seat,clip:sitClip(car.modelFlags,true),seconds:0}];});
  }
- motorcycleAttackPose?:(bike:WorldBike)=>Pick<OccupantPose,'clip'|'seconds'|'animation'|'gun'>|undefined;
+ motorcycleAttackPose?:(bike:WorldBike)=>Pick<OccupantPose,'clip'|'seconds'|'animation'|'gun'|'shotAge'>|undefined;
  motorcyclists(bikes:Iterable<WorldBike>,findClip:FindRideClip):OccupantPose[]{
   const poses:OccupantPose[]=[];
   for(const bike of bikes){
@@ -127,8 +127,12 @@ export class VehicleOccupants {
    if(pose.gun&&!entry.gun){
     const gun=modelObject(pose.gun.model,pose.gun.textures);gun.root.rotation.set(0,0,0);
     gun.root.traverse(obj=>{const i=obj.userData.nativeFrame;if(i!==undefined&&pose.gun!.model.frames[i].parent<0)obj.matrix.identity();delete obj.userData.nativeFrame;});
-    view.hand()?.add(gun.root);entry.gun={model:pose.gun.model,root:gun.root,dispose:()=>gun.dispose()};
+    const flashes=gun.materialBindings.filter(b=>b.source.texture.toLowerCase().startsWith('muzzle')).map(b=>b.material);
+    view.hand()?.add(gun.root);entry.gun={model:pose.gun.model,root:gun.root,flashes,dispose:()=>gun.dispose()};
    }
+   // The DFF includes a visible muzzle sprite. Match the on-foot 60 ms flash
+   // even when several simulation steps ran between rendered frames.
+   if(entry.gun)for(const material of entry.gun.flashes)material.visible=pose.shotAge!==undefined&&pose.shotAge<.06;
    if(pose.partials)view.installVehicleClips(Object.fromEntries(pose.partials.map(layer=>[layer.clip,layer.animation])));
    view.updateVehicle({vehicle:pose.car.car.root,local:pose.local,headingOffset:pose.headingOffset,renderWithVehicle:pose.renderWithVehicle},{clip:pose.clip,seconds:pose.seconds,base:pose.base,partials:pose.partials,carAim:pose.carAim});
   }

@@ -26,7 +26,7 @@ type DriveByGun={rounds:number;reload:number;burstLeft:number;toShot?:number};
 export interface ScriptDriveBy {
  target:DriveByTarget;radius:number;fireRate:number;style:number;
  /** The seat flag and the independently selected firing face. */
- side:DriveBySide;aimSide?:DriveByFace;carAim?:Vec3;gun:DriveByGun;gunType?:number;seconds:number;aimPoint?:{x:number;y:number;z:number};shots:number;shotThisStep:boolean;
+ side:DriveBySide;aimSide?:DriveByFace;carAim?:Vec3;gun:DriveByGun;gunType?:number;seconds:number;aimPoint?:{x:number;y:number;z:number};shots:number;shotAge?:number;shotThisStep:boolean;
  /** Seconds within the seated animation, independent of the task lifetime. */
  poseSeconds:number;
  reachedAbortRange:boolean;finished:boolean;
@@ -146,6 +146,7 @@ function stepDriveByBurst(gun:DriveByGun,clip:number,frequency:number,reloadSeco
 /** One frame of the drive-by from `car`. */
 export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:NativeWeaponInfo,reloadSeconds:number,dt:number,world:ScriptDriveByWorld,shooter?:DriveByShooter,weapon?:{ammo:number}){
  d.seconds+=dt;
+ if(d.shotAge!==undefined)d.shotAge+=dt;
  d.shotThisStep=false;
  if(d.finished)return;
  const body=car.car.body;
@@ -234,7 +235,7 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
  if(d.firing)d.aimPoint={...aim};
  if(fire){
   if(weapon&&weapon.ammo<25000)weapon.ammo--;
-  d.shotThisStep=true;
+  d.shotThisStep=true;d.shotAge=0;
   // CWeapon::FireInstantHit uses the firing ped's accuracy, including SET_CHAR_ACCURACY.
   const target=d.target,shotAim=target.kind==='ped'&&target.offset.x===0&&target.offset.y===0&&target.offset.z===0
    ?world.pedShotPosition?.(target.handle)??aim:aim;
