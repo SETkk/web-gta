@@ -17,6 +17,7 @@ export type DriveByTarget={kind:'point';x:number;y:number;z:number}|DriveByEntit
  |{kind:'live';position:()=>{x:number;y:number;z:number}|undefined};
 type DriveByShooter=NpcBulletShooter&{accuracy?:number};
 type DriveBySide='left'|'right';
+type DriveByFace=DriveBySide|'front'|'back';
 const pillionClips=['pass_driveby_fwd','pass_driveby_lhs','pass_driveby_bwd','pass_driveby_rhs'] as const;
 type PillionDriveByClip=typeof pillionClips[number];
 type DriveByFirePose={matrix:Matrix4;boundsMin:Vec3;boundsMax:Vec3};
@@ -24,8 +25,8 @@ type PillionFirePose=DriveByFirePose&{clip:PillionDriveByClip};
 type DriveByGun={rounds:number;reload:number;burstLeft:number;toShot?:number};
 export interface ScriptDriveBy {
  target:DriveByTarget;radius:number;fireRate:number;style:number;
- /** The seat flag and, for AI_SIDE, the independently selected firing face. */
- side:DriveBySide;aimSide?:DriveBySide;gun:DriveByGun;gunType?:number;seconds:number;aimPoint?:{x:number;y:number;z:number};shots:number;shotThisStep:boolean;
+ /** The seat flag and the independently selected firing face. */
+ side:DriveBySide;aimSide?:DriveByFace;carAim?:Vec3;gun:DriveByGun;gunType?:number;seconds:number;aimPoint?:{x:number;y:number;z:number};shots:number;shotThisStep:boolean;
  /** Seconds within the seated animation, independent of the task lifetime. */
  poseSeconds:number;
  reachedAbortRange:boolean;finished:boolean;
@@ -86,6 +87,7 @@ function driveByRayOrigin(muzzle:Vector3,aim:Vec3,position:Vec3,rotation:{x:numb
 }
 export function scriptDriveByCarClip(d:ScriptDriveBy){
  const seat=d.side==='left'?'lhs':'rhs';
+ if(d.aimSide==='front'||d.aimSide==='back')return `gang_driveby${seat}_${d.aimSide==='front'?'fwd':'bwd'}`;
  return `gang_driveby${d.aimSide&&d.aimSide!==d.side?'top_':''}${seat}`;
 }
 /** The task as given; its magazine fills at the first step, once the weapon is known. */
@@ -196,24 +198,38 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
  }
  const angle=Math.atan2(-(dx*right.x+dz*right.z),dx*right.z-dz*right.x);
  let inArc=clear&&driveByWithinArc(d.style,angle);
- if(d.style===4&&clear){
-  // LookForTarget picks the first pose in a wider sector than it can fire in.
-  // Once selected, only a lateral quadrant can replace that pose.
-  const sectorAngle=angle+Math.PI/4;
-  const sector=Math.floor((sectorAngle<0?sectorAngle+2*Math.PI:sectorAngle)/(Math.PI/2));
-  const absAngle=Math.abs(angle);
-  const chosen=d.aimSide?(sector===1?'left':sector===3?'right':undefined)
-   :absAngle>Math.PI/12&&absAngle<11*Math.PI/12?(angle>0?'left':'right'):undefined;
+ // SetupStaticAnimForNPC chooses a window independently of the seat.
+ // In a blind sector keep the last pose, but never fire through it.
+ if(clear){
+  const sector=Math.floor(((angle+Math.PI/4+2*Math.PI)%(2*Math.PI))/(Math.PI/2));
+  const face=(['front','left','back','right'] as const)[sector];
+  const lateral=face==='left'||face==='right';
+  const abs=Math.abs(angle);
+  let chosen:DriveByFace|undefined;
+  switch(d.style){
+   case 0:chosen='left';break;
+   case 1:chosen='right';break;
+   case 2:case 3:chosen=d.aimSide?(lateral?face:undefined):(d.style===2?'left':'right');break;
+   case 4:chosen=d.aimSide?(lateral?face:undefined)
+    :abs>Math.PI/12&&abs<11*Math.PI/12?(angle>0?'left':'right'):undefined;break;
+   case 5:chosen='front';break;
+   case 6:chosen='back';break;
+   case 7:chosen=d.aimSide?(!lateral?face:undefined):abs<5*Math.PI/12?'front':undefined;break;
+   case 8:chosen=face;break;
+  }
   if(chosen){
    if(d.aimSide&&d.aimSide!==chosen)d.poseSeconds=POSE_HOLD;
    d.aimSide=chosen;
+   // Track the moving target between bursts. Bike passengers have their
+   // own clip selector gated by the first firing command.
+   d.carAim={...aim};
   }
   inArc&&=chosen!==undefined;
  }
  const inRange=(weapon?.ammo??1)>0&&inArc
   &&(live?dist<=Math.min(d.radius,info.weaponRange):dist<info.weaponRange);
  const fire=stepDriveByBurst(d.gun,info.clip,d.fireRate,reloadSeconds,dt,inRange,world.random);
- if(d.style!==4||d.aimSide)d.poseSeconds=stepPassengerPose(d.poseSeconds,dt,fire);
+ if(d.style!==4&&d.style!==7||d.aimSide)d.poseSeconds=stepPassengerPose(d.poseSeconds,dt,fire);
  d.firing=inRange&&(fire||d.gun.burstLeft>0);
  if(d.firing)d.aimPoint={...aim};
  if(fire){
@@ -223,12 +239,12 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
   const target=d.target,shotAim=target.kind==='ped'&&target.offset.x===0&&target.offset.y===0&&target.offset.z===0
    ?world.pedShotPosition?.(target.handle)??aim:aim;
   const pillion=world.pillionFirePose?.(shooter),carPose=!pillion&&d.aimSide?world.carFirePose?.(shooter,scriptDriveByCarClip(d)):undefined;
-  const pose=pillion||carPose,shotSide=d.aimSide==='left'?-1:1;
-  const muzzle=pose?new Vector3(...info.fireOffset).applyMatrix4(pose.matrix):d.aimSide
+  const pose=pillion||carPose,lateral=d.aimSide==='left'||d.aimSide==='right',shotSide=d.aimSide==='left'?-1:1;
+  const muzzle=pose?new Vector3(...info.fireOffset).applyMatrix4(pose.matrix):lateral&&d.style===4
    ?new Vector3(p.x+right.x*shotSide,p.y+.75,p.z+right.z*shotSide):window;
   const source=pillion?driveByRayOrigin(muzzle,aim,p,q,pillion,pillion.clip==='pass_driveby_lhs'||pillion.clip==='pass_driveby_rhs',
    pillion.clip==='pass_driveby_lhs'||pillion.clip==='pass_driveby_bwd')
-   :carPose?driveByRayOrigin(muzzle,aim,p,q,carPose,true,d.aimSide==='left'):muzzle;
+   :carPose?driveByRayOrigin(muzzle,aim,p,q,carPose,lateral,d.aimSide==='left'||d.aimSide==='back'):muzzle;
   const targetSpeed=entity?.targetSpeed;
   const endPoint=npcShotEnd(source,shotAim,info,shooter?.accuracy??60,{
    rangeMultiplier:entity?.rayRangeMultiplier,targetIsPlayer:targetSpeed!==undefined,targetSpeed,

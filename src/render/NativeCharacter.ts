@@ -177,12 +177,15 @@ export class NativeCharacter {
     return out;
   }
   /** Rotate a native bone in its parent space so the hand's +X barrel follows the aim. */
-  private pointBone(boneId:number,handId:number,weight=1){
-    const hand=this.hand(handId),bone=this.bone(boneId);if(!hand||!bone?.parent||!this.weaponAim||weight<=0)return;
+  private pointBone(boneId:number,handId:number,weight=1,target?:Vector3){
+    const hand=this.hand(handId),bone=this.bone(boneId);if(!hand||!bone?.parent||(!target&&!this.weaponAim)||weight<=0)return;
     this.root.updateWorldMatrix(true,true);
     // The barrel converges on the target point where there is one, rather than running parallel to the camera ray.
-    const aim=this.weaponAimPoint?this.weaponAimPoint.clone().sub(new Vector3().setFromMatrixPosition(hand.matrixWorld)).normalize():this.weaponAim;
+    const point=target??this.weaponAimPoint;
+    const aim=point?point.clone().sub(new Vector3().setFromMatrixPosition(hand.matrixWorld)).normalize():this.weaponAim!;
+    if(!aim.lengthSq())return;
     const barrel=new Vector3(1,0,0).transformDirection(hand.matrixWorld),correction=new Quaternion().setFromUnitVectors(barrel,aim);
+    if(target)weight=Math.min(weight,Math.PI/4/Math.max(.001,correction.angleTo(new Quaternion())));
     if(weight<1)correction.slerp(new Quaternion(),1-weight);
     const parent=bone.parent.getWorldQuaternion(new Quaternion()),local=parent.clone().invert().multiply(correction).multiply(parent);
     const position=new Vector3(),rotation=new Quaternion(),scale=new Vector3();bone.matrix.decompose(position,rotation,scale);
@@ -981,7 +984,7 @@ export class NativeCharacter {
   /** Samples a vehicle clip with the entity pinned in car space (`vehicle` + native-space `local`) or standing in the world.
    * `blend` fades from the previously rendered pose (BlendAnimation delta × time); `overlay` weights a partial clip's final
    * frame, `overlays` layer sequentially, and `partials` sum simultaneous track-aware associations. */
-  updateVehicle(frame:{vehicle?:Object3D;local?:{x:number;y:number;z:number};headingOffset?:number;position?:{x:number;y:number;z:number};heading?:number;renderWithVehicle?:boolean},pose:{clip:string;seconds:number;base?:{clip:string;seconds:number};blend?:number;overlay?:{clip:string;amount:number};overlays?:readonly {clip:string;amount:number;seconds:number}[];partials?:readonly {clip:string;amount:number;seconds:number}[];scriptAnimation?:string}){
+  updateVehicle(frame:{vehicle?:Object3D;local?:{x:number;y:number;z:number};headingOffset?:number;position?:{x:number;y:number;z:number};heading?:number;renderWithVehicle?:boolean},pose:{carAim?:{x:number;y:number;z:number};clip:string;seconds:number;base?:{clip:string;seconds:number};blend?:number;overlay?:{clip:string;amount:number};overlays?:readonly {clip:string;amount:number;seconds:number}[];partials?:readonly {clip:string;amount:number;seconds:number}[];scriptAnimation?:string}){
     this.restoreJaw();
     setVehicleRenderOwner(this.root,frame.renderWithVehicle===false?undefined:frame.vehicle);
     const action=this.vehicleBindings.get(pose.clip),base=pose.base??pose;
@@ -1012,6 +1015,10 @@ export class NativeCharacter {
     }
     const reaction=this.reaction;
     if(reaction&&reaction.name===pose.scriptAnimation)this.reactions.get(reaction.name)?.sample(reaction.time,reaction.loop,false);
+    // Aim from the sampled clip each frame, including when playback is
+    // held between bursts. Keep part of the authored recoil and cap the
+    // upper arm correction when the car turns past the firing sector.
+    if(pose.carAim)this.pointBone(22,24,.8*Math.min(1,pose.seconds/.2667),new Vector3().copy(pose.carAim));
     this.updatePoseMatrices();this.poseRevision++;return true;
   }
   /** Leaves vehicle posing; the next on-foot sample restores every bone the vehicle clips touched. */

@@ -42,12 +42,16 @@ test('a BMX rides over kerbs and bumps without throwing the rider, and a wall st
     bike.interact();
     let top=0;
     const rest=bike.body.translation().y;
-    let peak=rest;
+    let peak=rest,previous=bike.root.position.y,maxStep=0;
+    // A pair of short rail heads after the last raised section.
+    for(const z of [-312,-313.5])sim.world.createCollider(RAPIER.ColliderDesc.cuboid(10,.06,.035).setTranslation(0,.06,z));
     for(let i=0;i<900&&bike.snapshot().occupied&&bike.snapshot().position.z>-330;i++){tick({throttle:1,steer:0,brake:false});top=Math.max(top,Math.abs(bike.snapshot().speed));
      const pose=bike.body.translation();
      if(pose.z>-19)peak=Math.max(peak,pose.y);
+     if(pose.z>-19||pose.z< -310)maxStep=Math.max(maxStep,bike.root.position.y-previous);
+     previous=bike.root.position.y;
     }
-    r.kerbRise=peak-rest;
+    r.maxStep=maxStep;r.kerbRise=peak-rest;
     r.rode=bike.snapshot().occupied;r.z=bike.snapshot().position.z;r.top=top;r.message=bike.message;
     // A wall met at speed still throws him.
     sim.world.createCollider(RAPIER.ColliderDesc.cuboid(5,3,.5).setTranslation(0,3,-360));
@@ -68,6 +72,9 @@ test('a BMX rides over kerbs and bumps without throwing the rider, and a wall st
  }
  // The first 15 cm kerb can lift the bike only once, including clearance and solver tolerance.
  expect((result[481] as any).kerbRise,JSON.stringify(result)).toBeLessThan(.3);
+ const bmx=result[481] as any;
+ expect(bmx.z,JSON.stringify(bmx)).toBeLessThan(-315);
+ expect(bmx.maxStep,JSON.stringify(bmx)).toBeLessThan(.09);
  expect(errors).toEqual([]);
 });
 

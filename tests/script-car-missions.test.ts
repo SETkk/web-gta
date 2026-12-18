@@ -1580,20 +1580,25 @@ test('pedal taps count towards clearing an escort, a sustained release cancels t
 test('a side escort yields at a crossing before it enters the path of a moving bicycle',()=>{
  // Recorded near the first junction. The bike was travelling east at 19.9 m/s.
  // The southbound car was closing from the left and reached the same spot.
- const predict=(x:number,y:number,vx:number,vy:number,height=0,model=481)=>{
-  const missions=new ScriptCarMissions(()=>undefined),bike=sized(0,0,{x:19.9,y:0,z:0});
+ const predict=(x:number,y:number,vx:number,vy:number,height=0,model=481,speed=19.9)=>{
+  const missions=new ScriptCarMissions(()=>undefined),bike=sized(0,0,{x:speed,y:0,z:0});
   bike.raw.car.body.rotation=()=>({x:0,y:-Math.SQRT1_2,z:0,w:Math.SQRT1_2});
   Object.assign(bike.raw,{modelId:model,nativeBody:{boundsMax:{x:.4,y:1,z:1}}});
   const driver=sized(x,-y,{x:vx,y:0,z:-vy});
   driver.at.y=height;
   driver.raw.car.body.rotation=()=>({x:0,y:1,z:0,w:0});
-  missions.player=()=>({position:bike.at,vehicle:bike.car,velocity:{x:19.9,y:0,z:0}});
+  missions.player=()=>({position:bike.at,vehicle:bike.car,velocity:{x:speed,y:0,z:0}});
   missions.carMission(driver.car,{mission:29,target:bike.car,cruise:30,style:3});
   missions.step(.02);
   return driver.car.autopilot!.native!;
  };
  expect(predict(15.5,11,4.3,-12.7)).toMatchObject({gas:0,brake:1,handbrake:false});
  expect(predict(9.2,5.8,-.2,-13.6).brake).toBe(1);
+ // A slow uphill rider can still be directly in the path of the bumper.
+ expect(predict(2.8,8,0,-8,0,481,2.4).brake).toBe(1);
+ // The nose arrives within the prediction window, but the cyclist only
+ // reaches the junction later. Stopping now would block the intersection.
+ expect(predict(29,14,0,-10).brake).toBeLessThan(1);
  // Different decks, a crossing behind the bike, a vehicle moving away and
  // an ordinary car in formation all retain the standard steering decision.
  expect(predict(15.5,11,4.3,-12.7,5).brake).toBeLessThan(1);

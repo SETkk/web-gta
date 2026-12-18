@@ -13,7 +13,7 @@ export function driverSeat(car:WorldCar){const position=car.car.frameWorldPositi
 /** The vehicle's render root and the physics handle used to identify its occupants. */
 export interface OccupantVehicle extends VehicleContactLighting {car:{root:import('three').Object3D;body:{handle:number}}}
 /** One NPC riding, attached to, or leaving a vehicle, pinned in its native axes. */
-export interface OccupantPose {key:string;car:OccupantVehicle;model:number|string;local:{x:number;y:number;z:number};clip:string;seconds:number;animation?:NativeAnimation;
+export interface OccupantPose {carAim?:{x:number;y:number;z:number};key:string;car:OccupantVehicle;model:number|string;local:{x:number;y:number;z:number};clip:string;seconds:number;animation?:NativeAnimation;
  /** Seated motion beneath an upper-body script animation. */
  base?:{clip:string;seconds:number;animation?:NativeAnimation};
  /** Entry/exit and attached peds draw independently of the seated vehicle pass. */
@@ -130,7 +130,7 @@ export class VehicleOccupants {
     view.hand()?.add(gun.root);entry.gun={model:pose.gun.model,root:gun.root,dispose:()=>gun.dispose()};
    }
    if(pose.partials)view.installVehicleClips(Object.fromEntries(pose.partials.map(layer=>[layer.clip,layer.animation])));
-   view.updateVehicle({vehicle:pose.car.car.root,local:pose.local,headingOffset:pose.headingOffset,renderWithVehicle:pose.renderWithVehicle},{clip:pose.clip,seconds:pose.seconds,base:pose.base,partials:pose.partials});
+   view.updateVehicle({vehicle:pose.car.car.root,local:pose.local,headingOffset:pose.headingOffset,renderWithVehicle:pose.renderWithVehicle},{clip:pose.clip,seconds:pose.seconds,base:pose.base,partials:pose.partials,carAim:pose.carAim});
   }
  }
  setLighting(worldAmbient:readonly number[]|undefined,objectAmbient:readonly number[]|undefined,sunMultiplier:number,night:number,lights:NativePointLights){

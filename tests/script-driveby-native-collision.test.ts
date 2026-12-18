@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import {Matrix4,Quaternion,Vector3} from 'three';
 import {Simulation} from '../src/simulation/Simulation';
 import {GangDriveBy} from '../src/simulation/GangDriveBy';
-import {newScriptDriveBy,stepScriptDriveBy,type ScriptDriveByWorld} from '../src/simulation/scriptDriveBy';
+import {newScriptDriveBy,stepScriptDriveBy,scriptDriveByCarClip,type ScriptDriveByWorld} from '../src/simulation/scriptDriveBy';
 import {nativeWeaponInfo,readWeaponData} from '../src/weapons/weaponData';
 
 beforeAll(async()=>RAPIER.init());
@@ -329,4 +329,23 @@ test.each(['script','gang'])('the %s muzzle routes native Families and player-gr
    expect(canDamagePlayer).toHaveBeenCalledOnce();expect(canDamagePlayer.mock.calls[0][0]).toMatchObject(emitter==='script'?shooter:{...shooter,damageSource:unit.shooter});expect(canDamagePlayer.mock.calls[0][1]).toBe(info.type);expect(sim.player.health).toBe(before);expect(sim.damageEvents).toEqual([]);expect(finish).toHaveBeenCalledExactlyOnceWith(false);
   }finally{sim.dispose();}
  }
+});
+
+test.each([true,false])('all-direction fire tracks the target around both windows, right seat %s',right=>{
+ const sim=new Simulation(),body=sim.world.createRigidBody(RAPIER.RigidBodyDesc.fixed()),car={car:{body}} as any;
+ const position={x:0,y:.75,z:0},seat=right?'rhs':'lhs';
+ const task=newScriptDriveBy({kind:'ped',handle:1,offset:{x:0,y:0,z:0}},50,0,right,8);
+ const world:ScriptDriveByWorld={...pointOnly,sim,cars:()=>[],entityTarget:()=>({position,health:100}),
+  hitPed:()=>false,bulletLine:()=>null,random:()=>0};
+ try{
+  for(const [x,z,clip] of [[0,-10,seat+'_fwd'],[10,0,right?seat:'top_'+seat],
+   [0,10,seat+'_bwd'],[-10,0,right?'top_'+seat:seat]] as const){
+   Object.assign(position,{x,z});
+   for(let i=0;i<20;i++)stepScriptDriveBy(task,car,info,1,1/60,world);
+   expect(scriptDriveByCarClip(task)).toBe('gang_driveby'+clip);
+   expect(task.carAim).toEqual(position);
+   expect(task.poseSeconds).toBeCloseTo(.2667,4);
+   expect(task.shots).toBe(0);
+  }
+ }finally{sim.dispose();}
 });

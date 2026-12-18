@@ -151,3 +151,32 @@ test('real scripted drive-by foot contacts retain type and group gates with nati
  await page.evaluate(({handles,shooter})=>{const g=(window as any).__game,m=g.missionForProfiling(),s=g.__drivebyFoot,w=g.weapons();Math.random=s.random;w.npcBulletLine=s.oldLine;w.onBulletHit=s.oldAudio;w.fx.effects.blood=s.oldBlood;m.adapterRef.removeGroup(s.group);m.runtime.world.deletePed(shooter);m.runtime.world.deletePed(handles.victim);m.runtime.world.deleteVehicle(handles.car);},{handles,shooter});
  writeFileSync('artifacts/driveby-foot-source.json',JSON.stringify({results,errors},null,2));for(const r of results){expect(r.shots).toBe(1);expect(r.traces).toEqual([{collider:r.collider,piece:9}]);if(r.mode==='same type'){expect(r.health).toBe(r.before);expect(r.events).toEqual([]);}else if(r.mode==='grouped'){expect(r.grouped).toBe(true);expect(r.health).toBe(r.before);expect(r.events).toEqual([{kind:'audio',health:r.before}]);}else{expect(r.grouped).toBe(false);expect(r.before-r.health).toBeCloseTo(r.damage,4);expect(r.events).toEqual([{kind:'audio',health:r.before},{kind:'blood',count:16,health:r.health}]);}}expect(errors).toEqual([]);
 });
+
+test('the chase passenger tracks a moving target with the gun hand between bursts',async({page})=>{
+ const {car,ped}=await introPassenger(page);
+ const samples=await page.evaluate(async({car,ped})=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),w=m.runtime.world,b=m.vehicles.entity(car);
+  const rider=m.peds.entity(ped),key=`script:${b.car.body.handle}:${rider.seat}`;
+  const at=b.worldPoint({x:12,y:-6,z:.75});
+  w.givePedScriptedTask(ped,{kind:'driveBy',targetPed:-1,targetVehicle:-1,x:at.x,y:-at.z,z:at.y,
+    radius:100,type:4,rightHandCarSeat:true,fireRate:0},0x0713);
+  const until=async(ms:number)=>{
+   const start=g.gameTimeMs();
+   while(g.gameTimeMs()-start<ms)await new Promise(requestAnimationFrame);
+  };
+  await until(1800);
+  const result=[];
+  for(const y of [-6,6,-6]){
+   const point=b.worldPoint({x:12,y,z:.75});
+   Object.assign(rider.driveBy.target,{x:point.x,y:point.y,z:point.z});
+   await until(300);
+   const hand=g.occupants().bonePoseOf(key,24);
+   result.push({clip:hand.clip,axis:Array.from(hand.matrix.elements.slice(0,3)) as number[],shots:rider.driveBy.shots});
+  }
+  return result;
+ },{car,ped});
+ for(const sample of samples)expect(sample).toMatchObject({clip:'gang_drivebyrhs',shots:0});
+ const delta=(i:number)=>Math.hypot(...samples[i].axis.map((v,j)=>v-samples[0].axis[j]));
+ expect(delta(1)).toBeGreaterThan(.15);
+ expect(delta(2)).toBeLessThan(.01);
+});

@@ -200,6 +200,14 @@ export class WorldBike extends DrivableVehicle {
  readonly body:RAPIER.RigidBody;readonly root=new Group();
  /** Process_1stPerson adds body position separately from the lean matrix's wheel-placement translation. */
  readonly renderBodyPosition=new Vector3();
+ private previousKerbTravel=0;
+ private kerbTravel=0;
+ // The rigid wheels need immediate clearance. Let the frame, rider and
+ // chase camera take up only this correction over several physics ticks.
+ private clearKerb(p:WorldPoint,rise:number){
+  this.body.setTranslation({x:p.x,y:p.y+rise,z:p.z},true);
+  if(!this.motorbike&&rise>0)this.kerbTravel=Math.min(MAX_KERB_HEIGHT,this.kerbTravel+rise*Math.exp(-22*this.wheelStepSeconds));
+ }
  /** CCustomCarEnvMapPipeline's reflection state (every vehicle model uses the car pipeline). */
  readonly reflection=new NativeCarReflection();readonly name:string;readonly modelId:number;
  private physical:ReturnType<typeof installNativeVehicleBody>;
@@ -536,6 +544,7 @@ export class WorldBike extends DrivableVehicle {
    body.setRotation(new Quaternion().setFromEuler(new Euler(pitch,yaw,0,'YXZ')),true);
    body.setTranslation({x:position.x+fx*centre,y:(frontGround+rearGround)/2+height,z:position.z+fz*centre},true);
   }
+  this.kerbTravel=this.previousKerbTravel=0;
   this.previous={...body.translation()};this.previousRotation={...body.rotation()};
  }
  /** A burning motorbike blows up after 5 s; a pedal bike has no engine to catch. */
@@ -643,6 +652,9 @@ export class WorldBike extends DrivableVehicle {
   }else if(this.riderForward)this.setRiderForward(0);
   if(!active||frozen||!this.occupied||input.disabled)this.hopFront=this.hopRear=0;
   if(!active&&(this.bikeContactFrame||this.tyreStates?.some(Boolean)))this.clearSuspensionContacts();
+  if(!active||frozen||recorded||!hasDriver)this.kerbTravel=0;
+  this.previousKerbTravel=this.kerbTravel;
+  if(this.kerbTravel>0)this.kerbTravel*=Math.exp(-22*dt);
   if(!active&&ghostRoad===undefined)return;
   this.previous={...this.body.translation()};this.previousRotation={...this.body.rotation()};
   if(frozen)return;
@@ -720,7 +732,19 @@ export class WorldBike extends DrivableVehicle {
   // still change velocity along the contact plane.
   // After a fall the bike can skid on one tyre. Coasting resistance
   // must still act along the road, even when the frame points straight up.
-  const direction=support&&(this.riderForward||!frontTyre||!rearTyre||!hasDriver)?bicycleRoadDirection(forward,support,v):forward;
+  // On a grade transition the two tyres can straddle different
+  // planes. Project pedal force onto their bisector so the front
+  // contact alone cannot kick the bike up or drive it into the road.
+  let direction=forward;
+  if(support&&(this.riderForward||!frontTyre||!rearTyre||!hasDriver)){
+   direction=bicycleRoadDirection(forward,support,v);
+  }else if(frontTyre&&rearTyre&&Math.min(frontTyre.y,rearTyre.y)>.83&&Math.min(frontTyre.y,rearTyre.y)<.995){
+   // Preserve rider balance on steep banks and the existing wheelie
+   // controller on level ground. This case covers grades of 10–67%.
+   const x=frontTyre.x+rearTyre.x,y=frontTyre.y+rearTyre.y,z=frontTyre.z+rearTyre.z;
+   const length=Math.hypot(x,y,z);
+   direction=bicycleRoadDirection(forward,{x:x/length,y:y/length,z:z/length},v);
+  }
   const speed=v.x*direction.x+v.y*direction.y+v.z*direction.z;
   // Prepared native per-step magnitudes become browser per-second rates at 50 Hz (×50 units × 50 steps).
   const top=this.assets.handling.maxFlatVelocity*50,reverse=this.assets.handling.maxReverseVelocity*50;
@@ -883,7 +907,7 @@ export class WorldBike extends DrivableVehicle {
    // The solver can no longer stop that fall. Carrying the downward speed
    // through successive lifts pins a slow bicycle against the kerb.
    if(sideLift>0){
-    this.body.setTranslation({x:at.x,y:at.y+sideLift,z:at.z},true);
+    this.clearKerb(at,sideLift);
     linear.y=Math.max(0,linear.y);
    }else if(this.stepUp(forward,Math.max(0,speed)*dt)&&bicycle)linear.y=Math.max(0,linear.y);
   }
@@ -1200,6 +1224,14 @@ export class WorldBike extends DrivableVehicle {
   let lift=0;
   for(let rise=.1;rise<=MAX_KERB_HEIGHT+1e-6;rise+=.05){const r=ray(bottom+rise);if(!r||r.timeOfImpact>low.timeOfImpact+.2){lift=rise;break;}}
   if(!lift)return;
+  // Resolve the top within 4 mm. A 15 cm rail can still intersect
+  // the 15 cm probe, which used to add a whole extra 5 cm of lift.
+  let lower=lift-.05;
+  for(let i=0;i<4;i++){
+   const mid=(lower+lift)*.5,hit=ray(bottom+mid);
+   if(!hit||hit.timeOfImpact>low.timeOfImpact+.2)lift=mid;
+   else lower=mid;
+  }
   // The same face stays in reach across many ticks. Raise the lowest tyre
   // to the step's absolute height once, accounting for any existing gap.
   const q=this.body.rotation();
@@ -1212,7 +1244,7 @@ export class WorldBike extends DrivableVehicle {
   // At a ramp lip the rear wheel can be far below the road under the
   // frame. Never use that drop to lift the whole bike over a tall face.
   if(target<=p.y||target-p.y>MAX_KERB_HEIGHT+.02)return;
-  this.body.setTranslation({x:p.x,y:target,z:p.z},true);
+  this.clearKerb(p,target-p.y);
   return true;
  }
  /** Some road meshes have separate road and pavement triangles with no
@@ -1226,7 +1258,7 @@ export class WorldBike extends DrivableVehicle {
    if(edge)lift=Math.max(lift,edge.clearance+.02);
   }
   if(!lift)return;
-  this.body.setTranslation({x:p.x,y:p.y+lift,z:p.z},true);
+  this.clearKerb(p,lift);
   return true;
  }
  private pavementEdge(p:WorldPoint,q:RAPIER.Rotation,index:number,fx:number,fz:number,sideways:boolean,ahead=0){
@@ -1288,6 +1320,7 @@ export class WorldBike extends DrivableVehicle {
  place(position:{x:number;y:number;z:number},rotation:{x:number;y:number;z:number;w:number}){
   const body=this.body;
   this.clearSuspensionContacts();
+  this.kerbTravel=this.previousKerbTravel=0;
   this.groundCheck.seconds=0;
   this.stepTurn=undefined;// Do not reuse a pre-impact turn after relocation.
   body.setTranslation(position,false);body.setRotation(rotation,false);body.setLinvel({x:0,y:0,z:0},false);body.setAngvel({x:0,y:0,z:0},false);
@@ -1595,7 +1628,7 @@ export class WorldBike extends DrivableVehicle {
      // both axles from the supported pose or the rear tyre hits next.
      const p=this.body.translation();
      this.body.setRotation(this.previousRotation,true);
-     this.body.setTranslation({x:p.x,y:this.previous.y+lift,z:p.z},true);
+     this.clearKerb(p,this.previous.y+lift-p.y);
     }
     this.body.setLinvel({x:before.x,y:0,z:before.z},true);
     this.body.setAngvel(this.stepTurn,true);
@@ -1759,6 +1792,7 @@ export class WorldBike extends DrivableVehicle {
   this.wheelRoll?.update(this.previousWheelAngles,this.wheelPoses.map(p=>p.rotation),alpha);
   this.pedals?.update(this.previousCrankAngle,this.crankAngle,alpha);
   interpolateVehicleTransform(this.root,{body:this.body,previous:this.previous,previousRotation:this.previousRotation},alpha);
+  this.root.position.y-=this.previousKerbTravel+(this.kerbTravel-this.previousKerbTravel)*alpha;
   this.renderBodyPosition.copy(this.root.position);
   const lit=this.lightsOn&&!this.wrecked;
   if(this.lamp)this.lamp.visible=lit;

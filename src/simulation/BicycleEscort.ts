@@ -27,25 +27,36 @@ const beside=(side:EscortSide)=>side==='left'||side==='right';
 function crossingRider(car:FollowPathCar,at:{x:number;y:number;z:number},v:{x:number;z:number},
  bicycle:{x:number;y:number},own:{x:number;y:number}){
  const speed=Math.hypot(v.x,v.z);
- if(speed<3)return false;
+ if(speed<.5)return false;
  const fx=v.x/speed,fy=-v.z/speed;
  const dx=car.position.x-at.x,dy=car.position.y+at.z;
  const along=dx*fx+dy*fy,across=dy*fx-dx*fy;
  const vx=car.moveSpeed.x*50,vy=car.moveSpeed.y*50;
  const lateral=vy*fx-vx*fy;
  if(along<=0||across*lateral>=0||Math.abs(lateral)<3)return false;
- const sin=Math.abs(car.forward.y*fx-car.forward.x*fy);
+ const cx=car.forward.x,cy=car.forward.y;
+ const sin=Math.abs(cy*fx-cx*fy);
  if(sin<.5)return false;
- const cos=Math.abs(car.forward.x*fx+car.forward.y*fy);
+ const cos=Math.abs(cx*fx+cy*fy);
  const side=bicycle.x+own.x*cos+own.y*sin;
- const longitudinal=bicycle.y+own.y*cos+own.x*sin;
- // Once the nose is across the path, stopping here would barricade the lane.
- const enter=(Math.abs(across)-side)/Math.abs(lateral);
- if(enter<=0||enter>1.25)return false;
- const closing=speed-(vx*fx+vy*fy);
- if(closing<=0)return false;
- const leave=(Math.abs(across)+side)/Math.abs(lateral);
- return along-closing*enter>=-longitudinal&&along-closing*leave<=longitudinal;
+ // A bumper already inside the lane must clear it rather than stop.
+ if(Math.abs(across)<=side)return false;
+ // Sweep the two rectangles in relative motion. Their intervals must
+ // overlap on both vehicles' axes at the SAME instant before the turn.
+ // In particular, don't extend the look-ahead by a whole car length.
+ const rx=vx-v.x,ry=vy+v.z;
+ let enter=0,leave=1.25;
+ const overlap=(distance:number,rate:number,extent:number)=>{
+  if(Math.abs(rate)<1e-6)return Math.abs(distance)<=extent;
+  const a=(-extent-distance)/rate,b=(extent-distance)/rate;
+  enter=Math.max(enter,Math.min(a,b));
+  leave=Math.min(leave,Math.max(a,b));
+  return enter<=leave;
+ };
+ return overlap(across,lateral,side)
+  &&overlap(along,rx*fx+ry*fy,bicycle.y+own.y*cos+own.x*sin)
+  &&overlap(dx*cx+dy*cy,rx*cx+ry*cy,own.y+bicycle.y*cos+bicycle.x*sin)
+  &&overlap(dy*cx-dx*cy,ry*cx-rx*cy,own.x+bicycle.x*cos+bicycle.y*sin);
 }
 /** A rider entering the escort's lane can still be pedalling. Check
  * relative motion along the car's heading before it closes the gap. */
