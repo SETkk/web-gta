@@ -27,7 +27,7 @@ export type ScriptedPedOrder=
  |{kind:'die';file?:string;name?:string}
  /** CTaskComplexSmartFleePoint and CTaskComplexSmartFleeEntity: run from a place until `safe` units away, or
   * for `seconds`. The point is in the script's coordinates. */
- |{kind:'smartFlee';from:{x:number;y:number};safe:number;seconds:number}
+ |{kind:'smartFlee';threat?:number;from:{x:number;y:number};safe:number;seconds:number}
  /** CTaskComplexGoToPointAndStandStill, or its Timed form when `seconds` is finite: walk, run or sprint (eMoveState)
   * straight at a point in the script's coordinates until within `radius`, then stand. The timed form puts a ped that
   * has not arrived when its time runs out on the point. A `z` at or below MAP_Z_LOW_LIMIT means "on the ground". */
@@ -222,7 +222,7 @@ export function scriptedPedOrder(task:ScmScriptedTask,world:ScriptedTaskWorld):S
   case 'fleePoint':return {kind:'smartFlee',from:{x:task.x,y:task.y},safe:task.radius,seconds:seconds(task.time)};
   case 'fleePed':case 'fleePedAnyMeans':{
    const threat=world.ped(task.threat);if(!threat)return undefined;
-   return {kind:'smartFlee',from:{x:threat.x,y:threat.y},safe:task.radius,seconds:seconds(task.time)};
+   return {kind:'smartFlee',threat:task.threat,from:{x:threat.x,y:threat.y},safe:task.radius,seconds:seconds(task.time)};
   }
   // TASK_DEAD (unreversed; CTaskSimpleDead's ProcessPed is not reversed either) kills the ped as TASK_DIE does. MAIN
   // uses it for the bodies it lays out at scenes.
@@ -326,7 +326,7 @@ export function scriptedPedOrder(task:ScmScriptedTask,world:ScriptedTaskWorld):S
   case 'smartFleePoint':return {kind:'smartFlee',from:{x:task.x,y:task.y},safe:task.radius,seconds:seconds(task.time)};
   case 'smartFleePed':{
    const threat=world.ped(task.threat);if(!threat)return undefined;
-   return {kind:'smartFlee',from:{x:threat.x,y:threat.y},safe:task.radius,seconds:seconds(task.time)};
+   return {kind:'smartFlee',threat:task.threat,from:{x:threat.x,y:threat.y},safe:task.radius,seconds:seconds(task.time)};
   }
   default:return undefined;
  }

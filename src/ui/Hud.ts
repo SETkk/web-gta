@@ -26,7 +26,7 @@ export class Hud {
   private fadeCovering = false;
   private weaponIcon=document.createElement('img');
   private ammoText=document.createElement('span');
-  private radioLeftMs=0;private radioPending=false;private inVehicle=false;
+  private radioLeftMs=0;private radioPending=false;
   /** CHud's zone and vehicle name slots. */
   readonly names=new NativeHudNames();
   private messageUntil = 0;
@@ -52,7 +52,6 @@ export class Hud {
   zoneNameColour?:readonly [number,number,number];
   drawNames(dtMs:number,frame:NativeHudNameFrame&{paused:boolean;inVehicle:boolean;widescreen:boolean}){
     const {paused,inVehicle,widescreen}=frame;
-    this.inVehicle=inVehicle;
     const radio=this.nameEls?.radio??this.element.querySelector<HTMLElement>('.radio-name')!;
     const els=this.nameEls??={radio,zone:this.element.querySelector<HTMLElement>('.location')!,vehicle:this.element.querySelector<HTMLElement>('.vehicle-name')!};
     if(!paused){if(!widescreen&&inVehicle&&this.radioPending){this.radioPending=false;this.radioLeftMs=2500;}else this.radioLeftMs=Math.max(0,this.radioLeftMs-dtMs);}
@@ -114,6 +113,14 @@ export class Hud {
           <button type="button" data-campaign-slot-confirm hidden></button>
         </div>
       </dialog>
+      <dialog class="checkpoint-menu menu" aria-labelledby="scene-error-title" aria-describedby="scene-error-detail">
+        <h2 id="scene-error-title">Story paused</h2>
+        <p id="scene-error-detail"></p>
+        <div class="menu-options">
+          <button type="button" data-scene-retry autofocus>Retry</button>
+          <button type="button" data-scene-continue></button>
+        </div>
+      </dialog>
       <div class="hud-big mission-title" role="status" hidden></div>
       <div class="big-message" role="status" aria-live="polite" hidden><b></b><span></span></div>
       <div class="white-middle-message" role="status" aria-live="assertive" hidden></div>
@@ -154,6 +161,17 @@ export class Hud {
     this.menu.addEventListener('keydown', e => {
       if (e.code === 'Escape') return;
       e.stopPropagation();
+      if (this.menu.hasAttribute('data-title') && (e.key === 'ArrowUp' || e.key === 'ArrowDown' ||
+          this.menu.dataset.mobileTitle === 'home' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) &&
+          (e.target === this.menuDialog || (e.target instanceof Element && e.target.closest('.menu-actions')))) {
+        const choices = [...this.menu.querySelectorAll<HTMLButtonElement>('.menu-actions button:enabled')]
+          .filter(button => button.getClientRects().length);
+        const at = choices.indexOf(document.activeElement as HTMLButtonElement);
+        const next = at < 0 ? 0 : (at + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 1) + choices.length) % choices.length;
+        e.preventDefault();
+        choices[next]?.focus();
+        return;
+      }
       if (e.key !== 'Tab') return;
       const controls = [...this.menu.querySelectorAll<HTMLElement>('button,input,select,a[href],details > summary,[tabindex="0"]')]
         .filter(control => control.tabIndex >= 0 && !control.matches(':disabled') &&
@@ -176,7 +194,7 @@ export class Hud {
     }
     const toggle = (name: string) => {
       const panel = panels.get(name)!, open = panel.hidden;
-      if (open && document.documentElement.classList.contains('touch')) for (const [other, sibling] of panels) if (other !== name) { sibling.hidden = true; this.button(other).setAttribute('aria-expanded', 'false'); }
+      if (open && (this.menu.hasAttribute('data-title') || document.documentElement.classList.contains('touch'))) for (const [other, sibling] of panels) if (other !== name) { sibling.hidden = true; this.button(other).setAttribute('aria-expanded', 'false'); }
       panel.hidden = !open; this.button(name).setAttribute('aria-expanded', String(open));
       return panel;
     };
@@ -196,6 +214,14 @@ export class Hud {
         }
       };
     }
+  }
+  closeTitlePage() {
+    if (!this.menu.hasAttribute('data-title')) return false;
+    const active = this.menu.querySelector<HTMLButtonElement>('.menu-options button[aria-expanded="true"]');
+    if (!active) return false;
+    active.click();
+    active.focus();
+    return true;
   }
   bindAudio(settings: AudioSettings, update: (settings: AudioSettings) => void) {
     const values = { ...settings };

@@ -19,7 +19,7 @@ import {PED_ORIGIN_HEIGHT} from './nativeSwim';
 import {CAR_MESH_SOLVER_GROUPS,CAR_SOLVER_GROUPS,PED_SOLVER_GROUPS} from './solverGroups';
 import type {Controls,Simulation} from './Simulation';
 import type {ScriptCarTaskHandle} from './ScriptCarMissions';
-import {CAR_ALARM_SECONDS,type WorldCar} from './WorldCar';
+import type {WorldCar} from './WorldCar';
 import { PLAYER_ENTER_SPEED_LIMIT as PLAYER_ENTER_SPEED, LINE_UP_SECONDS, JUMP_OUT_SET_OUT, JUMP_OUT_CARRY, approachStall, steeringQuitsEntry, type EntryPhase } from '../vehicle/entry';
 export type { EntryPhase } from '../vehicle/entry';
 type V3={x:number;y:number;z:number};
@@ -34,6 +34,9 @@ const ENTRY_SETTLE_RATE=10;
 const RIDE_SETS=[['CAR_sit','Drive_L','Drive_R','Drive_L_slow','Drive_R_slow','CAR_LB'],['CAR_sit_pro','Drive_L_pro','Drive_R_pro','Drive_L_pro_slow','Drive_R_pro_slow','CAR_LB_pro'],['CAR_Lsit','Drive_LO_l','Drive_LO_R'],['Drive_truck','DRIVE_truck_L','DRIVE_truck_R','DRIVE_truck_back'],['KART_drive','KART_L','KART_R','KART_LB'],['CAR_sit_weak','Drive_L_weak','Drive_R_weak','Drive_L_weak_slow','Drive_R_weak_slow','CAR_LB_weak']];
 const RIDE_NAMES=new Map(RIDE_SETS.flat().map(name=>[name.toLowerCase(),name]));
 const doorClearance=new RAPIER.Capsule(.55,.3);
+// The entry approach can step onto a curb beside the ground ray. Keep the same
+// head clearance and radius, with 20 cm underfoot instead of 10 cm.
+const approachClearance=new RAPIER.Capsule(.5,.3);
 const passengerDoorClearance=new RAPIER.Capsule(.55,.35);
 const passengerDoorObstacle=(collider:RAPIER.Collider)=>{
  const group=collider.solverGroups();
@@ -155,8 +158,9 @@ export class CarEntry {
   /** STAT_DRIVING_SKILL, accumulated by distance driven and persisted with progression. */
   drivingSkill=0;
   message?:string;
-  /** A failure the player is told about: the entry clips never loaded. (The refusals in `message` are silent, as in
-   * the original: a locked door, a blocked way, a car moving too fast or no room to get out show no text.) */
+  /** Notify touch players after trying the handle. A failed approach does not establish that the car is locked. */
+  onLocked?:(message:string)=>void;
+  /** Entry clips failed to load. */
   error?:string;
   onDriverOut?:(car:WorldCar,position:V3,heading:number,lying?:{key:string;clip:NativeAnimation},who?:LeavingDriver,seat?:0|1)=>void;
   /** A driver starts being dragged out of `car` (his clip runs for the next second or two). */
@@ -427,13 +431,13 @@ export class CarEntry {
   return hit?point.y+1.5-hit.timeOfImpact:undefined;
  }
  /** CCarEnterExit::IsRoomForPedToLeaveCar port: a standing capsule fits at the door point. */
- room(car:WorldCar,side:Side,overAir=false,filter?:(c:RAPIER.Collider)=>boolean){
-  const local=this.doorPoint(car,side);return !!local&&this.roomAtDoor(car.worldPoint(local),car,overAir,filter,doorClearance);
+ room(car:WorldCar,side:Side,overAir=false,filter?: (c:RAPIER.Collider)=>boolean,shape=doorClearance){
+  const local=this.doorPoint(car,side);return !!local&&this.roomAtDoor(car.worldPoint(local),car,overAir,filter,shape);
  }
  private roomAtDoor(point:V3,car:WorldCar,overAir:boolean,filter:((c:RAPIER.Collider)=>boolean)|undefined,shape:RAPIER.Capsule){
   const ground=this.ground(point,car,filter);if(ground===undefined&&!overAir)return false;
   // A roll-out at speed may leave over open air (a car off a ramp or a pier): the capsule stands at the door point.
-  return !this.sim.world.intersectionWithShape({x:point.x,y:(ground??point.y-1)+.95,z:point.z},{x:0,y:0,z:0,w:1},shape,undefined,undefined,this.sim.playerCollider,car.car.body,filter);
+  return !this.sim.world.intersectionWithShape({x:point.x,y:(ground??point.y-1)+.95+(doorClearance.halfHeight-shape.halfHeight),z:point.z},{x:0,y:0,z:0,w:1},shape,undefined,undefined,this.sim.playerCollider,car.car.body,filter);
  }
  /** CCarEnterExit::IsCarSlowJackRequired for the driver's door: m_pDriver is set. A car a unit drives (police,
   * emergency, drive-by) says whether its driver is in the seat (a roadblock's crew stand at the block, an ambulance's
@@ -452,7 +456,12 @@ export class CarEntry {
   // under the door: the frame a script's teleport lifts the terrain hold, the streamed collision is not in the ray
   // queries until the next physics step, and TASK_ENTER_CAR_AS_DRIVER given then (TWAR7's opening) found "no room"
   // at either door and ended with CJ standing beside the car.
-  const clear=(side:Side)=>!this.doorPoint(car,side)||this.room(car,side,true);
+  // With the driver seat free, a protected passenger cannot move out of the way for a shuffle.
+  // Route to the driver door before starting the approach. Keep the afterOpen check for changes en route.
+  const clear=(side:Side)=>{
+   if(side==='right'&&!(car.modelFlags&MODEL_FLAG.tandemSeats)&&!this.jackRequired(car)&&this.frontPassengerOf?.(car)?.cantBeDraggedOut)return false;
+   return !this.doorPoint(car,side)||this.room(car,side,true,undefined,approachClearance);
+  };
   return clear(preferred)?preferred:clear(other)?other:undefined;
  }
  /** CTaskComplexEnterCarAsDriver from on foot. */
@@ -473,6 +482,7 @@ export class CarEntry {
   // and the entry fails as "moving too fast". A driver nearly at rest is therefore held from the button press on
   // (authored); a car still going faster than that is left to drive on, as before.
   if(!car.occupied&&!car.driverOut&&car.autopilot&&car.speed2D()<=HOLD_FROM_PRESS_SPEED)car.holdForEntry=true;
+  this.cancelReason=undefined;
   this.phase='approach';this.time=this.entryElapsed=this.approachTime=0;this.bestDistance=Infinity;this.stall=0;this.waitingAtDoor=false;this.message=undefined;this.quitAfterDoor=false;return true;
  }
  /** CTaskComplexLeaveCar for the seated player: step out, jump out, or hold the handbrake until one is possible. */
@@ -584,14 +594,6 @@ export class CarEntry {
    this.waitingAtDoor=doorBusy;if(!doorBusy)this.doorReached();
    return {...controls,x:0,y:0,jump:false,sprint:false};
   }
-  // A door drifting away with its car (a hovercraft sliding on land) is chased, not counted as a blocked way.
-  if(approach!=='missed'&&(distance<this.bestDistance-.05||car.speed2D()>.001)){this.bestDistance=distance;this.stall=0;}
-  // The stall clock waits while CJ is off the ground: a press that came mid-jump, or a kerb on the way, is not a blocked door.
-  else if(approach==='missed'||!doorBusy&&(this.stall=approachStall(this.stall,dt,this.sim.player.grounded))>1.2){
-   if(distance<1.2&&Math.abs(heightGap)<2){this.waitingAtDoor=doorBusy;if(!doorBusy)this.doorReached();}
-   else{this.message='The way to the door is blocked.';this.cancelReason='blocked';this.cancel();}
-   return {...controls,x:0,y:0,jump:false};
-  }
   let aim={x:dx,z:dz};
   // ComputeRouteToDoor: walk around the car's collision bounds instead of into them.
   const b=car.assets.collision.bounds,center=car.car.body.translation(),h=car.heading(),sin=Math.sin(h),cos=Math.cos(h);
@@ -599,10 +601,31 @@ export class CarEntry {
   const toWorld=(q:{x:number;y:number})=>({x:center.x-q.x*cos+q.y*sin,z:center.z+q.x*sin+q.y*cos});
   const from=toLocal(p.x,p.z),to=toLocal(target.x,target.z),m=.45,minX=b.min[0]-m,maxX=b.max[0]+m,minY=b.min[1]-m,maxY=b.max[1]+m;
   const inside=(q:{x:number;y:number})=>q.x>minX&&q.x<maxX&&q.y>minY&&q.y<maxY;
-  if(!inside(from)&&Array.from({length:9},(_,i)=>(i+1)/10).some(u=>inside({x:from.x+(to.x-from.x)*u,y:from.y+(to.y-from.y)*u}))){
-   const corners=[{x:minX,y:minY},{x:minX,y:maxY},{x:maxX,y:minY},{x:maxX,y:maxY}],cost=(q:{x:number;y:number})=>Math.hypot(q.x-from.x,q.y-from.y)+Math.hypot(q.x-to.x,q.y-to.y);
-   const corner=corners.filter(q=>Math.sign(q.x)===Math.sign(to.x)).sort((a,z)=>cost(a)-cost(z))[0];
-   if(corner&&Math.hypot(corner.x-from.x,corner.y-from.y)>.3){const w=toWorld(corner);aim={x:w.x-p.x,z:w.z-p.z};}
+  let remaining=distance;
+  // On the opposite side, aiming straight at the far corner runs into the body.
+  // Follow both corners of the shorter end route, even from inside the clearance margin.
+  const opposite=from.x*to.x<0&&from.y>minY&&from.y<maxY;
+  if(opposite||!inside(from)&&Array.from({length:9},(_,i)=>(i+1)/10).some(u=>inside({x:from.x+(to.x-from.x)*u,y:from.y+(to.y-from.y)*u}))){
+   const farX=to.x<0?minX:maxX,nearX=to.x<0?maxX:minX;
+   const route=(y:number)=>{
+    const near=opposite&&Math.abs(y-from.y)>.15;
+    const x=near?nearX:farX;
+    const walk=Math.hypot(x-from.x,y-from.y);
+    return {x,y,walk,total:walk+Math.abs(farX-x)+Math.hypot(farX-to.x,y-to.y)};
+   };
+   const front=route(maxY),back=route(minY),corner=front.total<back.total?front:back;
+   if(corner.walk>.15){
+    const w=toWorld(corner);aim={x:w.x-p.x,z:w.z-p.z};
+    remaining=corner.total;
+   }
+  }
+  // A door drifting away with its car (a hovercraft sliding on land) is chased, not counted as a blocked way.
+  if(approach!=='missed'&&(remaining<this.bestDistance-.05||car.speed2D()>.001)){this.bestDistance=remaining;this.stall=0;}
+  // The stall clock waits while CJ is off the ground: a press that came mid-jump, or a kerb on the way, is not a blocked door.
+  else if(approach==='missed'||!doorBusy&&(this.stall=approachStall(this.stall,dt,this.sim.player.grounded))>1.2){
+   if(distance<1.2&&Math.abs(heightGap)<2){this.waitingAtDoor=doorBusy;if(!doorBusy)this.doorReached();}
+   else{this.message='The way to the door is blocked.';this.cancelReason='blocked';this.cancel();}
+   return {...controls,x:0,y:0,jump:false};
   }
   const length=Math.hypot(aim.x,aim.z)||1,ax=aim.x/length,az=aim.z/length;
   return {...controls,x:ax*c-az*s,y:-ax*s-az*c,walk:distance<1,sprint:false,jump:false,facing:undefined};
@@ -618,13 +641,18 @@ export class CarEntry {
   this.sim.setCrouched(false);this.sim.playerCollider.setEnabled(false);
   if(this.sideSlot(VEHICLE_ANIM.alignLHS,VEHICLE_ANIM.alignRHS))this.begin('align',4);else this.afterAlign();
  }
+ private refuseLockedDoor(){
+  this.message='This car is locked.';
+  this.cancel();
+  this.onLocked?.(this.message);
+ }
  private afterAlign(){
   const car=this.car!,door=this.door;
   if(car.speed2D()>PLAYER_ENTER_SPEED){this.quitOutside();return;}
   if(!car.doorMissing(door)&&!car.doorFullyOpen(door)){
    // CTaskComplexEnterCar: a door to open that is locked (CarHasOpenableDoor false) gets CTaskSimpleCarOpenLockedDoorFromOutside,
    // CAR_doorlocked_LHS/RHS, then the player stands and the task ends.
-   if(car.locked){if(this.sideSlot(VEHICLE_ANIM.doorlockedLHS,VEHICLE_ANIM.doorlockedRHS))this.begin('locked',4);else{this.message='This car is locked.';this.cancel();}return;}
+   if(car.locked){if(this.sideSlot(VEHICLE_ANIM.doorlockedLHS,VEHICLE_ANIM.doorlockedRHS))this.begin('locked',4);else this.refuseLockedDoor();return;}
    if(car.animGroup.special&VEHICLE_ANIM_SPECIAL.noOpenDoor){car.setDoorOpen(door);car.openDoor(door,1);}
    else if(car.assets.handling.values.animationGroup===ANIM_GROUP.conv&&this.side==='left'&&!this.jackRequired(car)){this.beginGetIn();return;}
    else if(this.sideSlot(VEHICLE_ANIM.openLHS,VEHICLE_ANIM.openRHS)){this.begin('open',4);return;}
@@ -920,7 +948,7 @@ export class CarEntry {
   const finished=this.time>=(clip?.clip.duration??0),group=clip?.group??0;
   switch(this.phase){
    case 'align':if(finished)this.afterAlign();break;
-   case 'locked':if(finished){this.message='This car is locked.';this.cancel();}break;
+   case 'locked':if(finished)this.refuseLockedDoor();break;
    case 'open':this.animatePlayerDoor(car,'open',group);if(finished){car.openDoor(this.door,1);this.afterOpen();}break;
    case 'pullout':this.animatePlayerDoor(car,'pullout',group);if(finished){if(this.quitAfterDoor)this.quit();else this.beginGetIn();}break;
    case 'getIn':if(finished)this.afterGetIn(input.pedal);break;

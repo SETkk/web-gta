@@ -4,7 +4,7 @@ import {TexturePool} from '../assets/TexturePool';
 import {nativeAmbientState} from '../assets/nativeMaterial';
 import {nativeContactLightMultiplier} from '../simulation/nativeContactLighting';
 import type {EscalatorAssets} from '../assets/escalatorAssets';
-import {NativeEscalatorField,planEscalator,type EscalatorPlan,type Vec3} from '../world/nativeEscalators';
+import {NativeEscalatorField,planEscalator,type Vec3} from '../world/nativeEscalators';
 import type {ModelEscalatorEffect} from '../assets/twoDEffect';
 /** CEscalators over the installed scene: every escalator 2d effect of a streamed placement becomes a plan in the
  * field, and each built escalator's steps are cloned step models positioned every frame. The step objects live in

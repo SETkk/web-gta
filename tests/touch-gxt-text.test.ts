@@ -41,3 +41,71 @@ test('the haircut preview tells the player that Select will spend money',()=>{
  expect(preview).toMatch(/BACK.*Back/);
  expect(preview).not.toMatch(/preview/i);
 });
+
+test('forklift help names the Lift drag on touch and keeps the physical keys on a keyboard',()=>{
+ const text=new NativeText(pc);
+ text.loadMissionText('RYDER2');
+ setTouchText(TOUCH_GXT_TEXT);
+ useTouchControlNames(true);
+ expect(gxtHudText(text.get('RY2_68'))).toMatch(/LIFT down to raise.*up to lower/);
+ setControlNaming({keys:true});
+ expect(gxtHudText(text.get('RY2_68'))).toMatch(/NUM 2.*NUM 8/);
+});
+
+test('the same action names Enter on foot, Exit in a vehicle and Back inside a menu',()=>{
+ useTouchControlNames(true);
+ const label=()=>gxtHudText('~k~~VEHICLE_ENTER_EXIT~');
+ expect(label()).toBe('ENTER');
+ setControlNaming({vehicle:true});
+ expect(label()).toBe('EXIT');
+ setControlNaming({menu:true});
+ expect(label()).toBe('BACK');
+ setControlNaming({vehicle:false,menu:false});
+ expect(label()).toBe('ENTER');
+});
+
+test('street conversations pair positive and negative replies with the right touch buttons',()=>{
+ const text=new NativeText(pc);
+ setTouchText(TOUCH_GXT_TEXT);
+ useTouchControlNames(true);
+ expect(gxtHudText(text.get('TALK_1'))).toBe('To reply positively tap YES. To reply negatively tap NO.');
+ useTouchControlNames(false);
+ expect(text.get('TALK_1')).toMatch(/negatively.*CONVERSATION_NO.*positively.*CONVERSATION_YES/s);
+});
+
+test('the tagging lesson explains aiming while spraying only on touch',()=>{
+ const text=new NativeText(pc);
+ text.loadMissionText('SWEET1');
+ const keyboard=text.get('SWE1_D');
+ setTouchText(TOUCH_GXT_TEXT);
+ useTouchControlNames(true);
+ expect(gxtHudText(text.get('SWE1_D'))).toBe('Face the tag. Hold FIRE and slide your finger to aim.');
+ useTouchControlNames(false);
+ expect(text.get('SWE1_D')).toBe(keyboard);
+});
+
+test('range instructions describe touch target switching and latched aiming without replacing keyboard hints',()=>{
+ const text=new NativeText(pc);
+ text.loadMissionText('SWEET2');
+ const hints=()=>['HOOD2B','HOOD2C'].map(key=>gxtHudText(text.get(key)));
+ const keyboard=hints();
+ setTouchText(TOUCH_GXT_TEXT);
+ useTouchControlNames(true);
+ expect(hints()).toEqual(['While aiming, swipe toward another target to switch.','Tap AIM, then drag the screen to aim manually.']);
+ useTouchControlNames(false);
+ expect(hints()).toEqual(keyboard);
+});
+
+test('lowrider help names the hydraulic stick and gives a timing cue for the drag',()=>{
+ const text=new NativeText(pc);
+ text.loadMissionText('SWEET6');
+ const hints=()=>['S6_36','S6_41','S6_39'].map(key=>gxtHudText(text.get(key)));
+ const keyboard=hints();
+ setTouchText(TOUCH_GXT_TEXT);
+ useTouchControlNames(true);
+ expect(hints()).toEqual(['Drag HYDRAULICS to tilt the car. Tap MISSION to hop.',
+  'Tap HYDRAULICS to raise or lower the car.',
+  'When an arrow reaches the circle, drag HYDRAULICS in that direction.']);
+ useTouchControlNames(false);
+ expect(hints()).toEqual(keyboard);
+});

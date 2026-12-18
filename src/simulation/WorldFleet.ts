@@ -526,9 +526,9 @@ export class WorldFleet {
    * script's car density. CCarCtrl::GenerateOneRandomCar makes no car once the random cars reach
    * CarDensityMultiplier × MaxNumberOfCarsInUse (iOS 0x10018e044), so a density of 0 stops new traffic. */
   trafficDrivers(){
+   const density=this.carDensity?.()??1;if(density<=0)return 0;
    const row=this.popRow();
    if(!row)return undefined;
-   const density=this.carDensity?.()??1;if(density<=0)return 0;
    return Math.max(2,Math.round(trafficDriverBudget(row.maxCars)*this.trafficScale*density));
   }
   private randomParkedRecord(candidates:readonly WorldCarGenerator[],groundAt:(record:WorldCarGenerator)=>unknown){

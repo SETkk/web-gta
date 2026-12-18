@@ -1,11 +1,14 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
+import titleArt from './src/ui/mobileTitleArt.json' with {type:'json'};
 import { basename, dirname, join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { useRapierWasmFile } from './scripts/rapierWasm.mjs';
 import { serviceWorkerSource, shellVersion } from './scripts/serviceWorker.mjs';
 
 /** The public files the game page loads itself: its manifest, icons, the menu's font and the touch buttons' widget art. */
-const SHELL_PUBLIC = ['manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'fonts/UnifrakturCook-Bold.ttf', 'play/touch/widgets.png'];
+const menuArt = Object.values(titleArt).flat().map(name => 'play/menu/' + name + '.png');
+const useMobileTitle = menuArt.every(file => existsSync(join('public', file)));
+const SHELL_PUBLIC = ['manifest.webmanifest', 'favicon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'fonts/UnifrakturCook-Bold.ttf', ...(useMobileTitle ? menuArt : ['title-street.jpg']), 'play/touch/widgets.png'];
 
 /** The local workshops are usable while the game module is still downloading. */
 const localWorkshopLinks = (): Plugin => ({
@@ -115,6 +118,7 @@ export default defineConfig({
   base: process.env.BASE_PATH || '/',
   // Only offer the movie when the owner has provided a local copy.
   define: {
+    'import.meta.env.MENU_ART': JSON.stringify(useMobileTitle),
     'import.meta.env.TITLE_MOVIES': JSON.stringify(['Logo.mp4', 'GTAtitles.mp4']
       .filter(name => existsSync(resolve('public/play/movies', name)))),
   },

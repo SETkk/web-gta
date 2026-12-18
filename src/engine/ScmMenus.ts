@@ -81,13 +81,13 @@ export class ScmMenus {
  }
  /** HighlightOneItem (0x581C10): a row marked bought (or not), and choosable. */
  highlightOneItem(id:number,row:number,bought:boolean){const menu=this.menu(id);menu.bought[row]=bought;menu.selectable[row]=true;}
- /** InsertMenu (0x581E00): a column's header and twelve rows; every row's numbers are cleared, and the row count
-  * follows the first column. */
+ /** Replace the header and rows of one column. CARMOD sets the numbered
+  * paintjob cell before creating the separate cost column. */
  insertMenu(id:number,column:number,header:string|undefined,titles:readonly (string|undefined)[]){
   requireAsset(Number.isInteger(column)&&column>=0&&column<MENU_COL_COUNT,'Invalid script menu column.');
   const menu=this.menu(id);menu.headers[column]=header??'';
   for(let row=0;row<MENU_ROW_COUNT;row++)menu.rowTitles[column][row]=titles[row]??'';
-  for(const list of [menu.numbers,menu.secondNumbers])for(const col of list)col.fill(-1);
+  menu.numbers[column].fill(-1);menu.secondNumbers[column].fill(-1);
   if(column===0)this.calcNonEmptyRows(menu);
  }
  /** InsertOneMenuItemWithNumber (0x581D70). */

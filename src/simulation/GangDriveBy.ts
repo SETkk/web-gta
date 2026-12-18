@@ -31,7 +31,7 @@ export const DRIVEBY_LIFETIME = 35;
 export const DRIVEBY_ATTACK_RANGE = 26;
 interface Shooter {
   model:string;gun:{model:DffModel;textures:ModelTexture[]}|undefined;
-  gunState:NpcGunState;side:'left'|'right';seconds:number;aimPoint?:{x:number;y:number;z:number};shots:number;
+  gunState:NpcGunState;side:'left'|'right';seconds:number;shots:number;
 }
 interface AttackCar {car:WorldCar;gang:number;driver:string;shooter:Shooter;mission:'approach'|'attack'|'leave';seconds:number;leaveAt:number;
  /** CPed health under the player's bullets, the driver's 2000 ms coast after the fatal shot (CTaskComplexDieInCar) and the dead seats. */
@@ -284,20 +284,33 @@ export class GangDriveBy {
    }
    return out;
   }
+  ignorePlayer?:()=>boolean;
+  ambientCreationBlocked?:()=>boolean;
+  private ambientCrew(gang:number){
+   return this.gangResident?this.gangResident(gang):this.gangs[gang]??[];
+  }
+  private attackStillAllowed(gang:number){
+   if(!this.maySpawnAttack()||!this.gangHatesPlayer?.(gang))return false;
+   const p=this.sim.player.position,turf=this.gangTurf?.(p.x,p.z);
+   return turf?.gang===gang&&turf.strength>0&&this.ambientCrew(gang).length>=2;
+  }
+  // Only the ambient spawner consumes the traffic budget. Scripted waves
+  // have their own lifetime. Both shooters obey SET_EVERYONE_IGNORE_PLAYER.
+  private maySpawnAttack(){
+   return !this.disposed&&!this.ambientCreationBlocked?.()&&!this.ignorePlayer?.()&&(this.fleet.carDensity?.()??1)>0&&
+    !this.fleet.occupiedPlane&&this.sim.player.health>0;
+  }
   update(now:number){
    if(this.disposed||this.busy||!this.paths||!this.gangs.length||!this.gunCache||now<this.nextCheck)return;this.nextCheck=now+1000;
    if(this.units.some(u=>!u.car.wrecked)||now-this.lastAttack<DRIVEBY_COOLDOWN*1000)return;
-   if(this.fleet.occupiedPlane)return;
+   if(!this.maySpawnAttack())return;
    const player=this.sim.player.position;
-   if(this.sim.player.health<=0)return;
    const turf=this.gangTurf?.(player.x,player.z);
    if(!turf||!this.gangHatesPlayer?.(turf.gang)||this.random()*255>=turf.strength)return;
-   const resident=this.gangResident?.(turf.gang);
-   const members=resident&&resident.length>=2?resident:this.gangs[turf.gang]??[];
-   if(members.length<2)return;
+   if(this.ambientCrew(turf.gang).length<2)return;
    const paths=this.paths;this.busy=true;
    void paths.loadAround(player.x,player.z).then(async()=>{
-    if(this.disposed)return;
+    if(!this.attackStillAllowed(turf.gang))return;
     const p=this.sim.player.position;
     const links=[...paths.areas.values()].flatMap(a=>a.nodes).filter(n=>{const d=Math.hypot(n.position[0]-p.x,-n.position[1]-p.z);return d>60&&d<90;}).flatMap(n=>trafficLinks(paths.areas,n));
     const scored=links.filter(link=>this.canSpawn({x:link.start.x,y:link.from.position[2]+1,z:link.start.z},6)).slice(0,12);
@@ -307,8 +320,17 @@ export class GangDriveBy {
      // The attack car is the gang's resident car (CPopulation::PickGangCar); any traffic car while none is resident.
      const modelId=this.fleet.gangCarModel(turf.gang)??this.fleet.trafficModel();
      if(modelId===undefined)continue;
-     const car=await this.fleet.spawnTrafficCar(modelId,{x,y:link.from.position[2],z},Math.atan2(-link.dx,-link.dz),()=>!this.disposed&&this.canSpawn({x,y:link.from.position[2]+1,z},6)).catch(()=>undefined);
-     if(!car)continue;if(this.disposed){this.fleet.removeTrafficCar(car);return;}
+     // Loading the road and the car can span a zone change or a mission taking control.
+     // Recheck the actual lane against the current player, without rolling a second attack.
+     const canPublish=()=>{
+      const p=this.sim.player.position,d=Math.hypot(x-p.x,z-p.z);
+      return d>60&&d<90&&this.attackStillAllowed(turf.gang)&&this.canSpawn({x,y:link.from.position[2]+1,z},6);
+     };
+     if(!canPublish())continue;
+     const car=await this.fleet.spawnTrafficCar(modelId,{x,y:link.from.position[2],z},Math.atan2(-link.dx,-link.dz),canPublish).catch(()=>undefined);
+     if(!car){if(!this.attackStillAllowed(turf.gang))return;continue;}
+     if(!canPublish()){this.fleet.removeTrafficCar(car);return;}
+     const members=this.ambientCrew(turf.gang);
      car.gang=turf.gang;
      const driver=members[Math.floor(this.random()*members.length)];
      let shooter=members[Math.floor(this.random()*members.length)];
@@ -352,7 +374,7 @@ export class GangDriveBy {
    const aim={x:target.x,y:target.y+1,z:target.z};
    const toAim=new Vector3(aim.x-muzzle.x,aim.y-muzzle.y,aim.z-muzzle.z),dist=toAim.length();
    const targetBody=playerCar?playerCar.car.body:undefined;
-   let engaged=dist<(u.wave?Math.min(info.weaponRange,100):info.weaponRange)&&this.sim.player.health>0;
+   let engaged=!this.ignorePlayer?.()&&dist<(u.wave?Math.min(info.weaponRange,100):info.weaponRange)&&this.sim.player.health>0;
    if(engaged){
     const dir=toAim.clone().normalize();
     const probe=this.sim.world.castRay(new RAPIER.Ray(muzzle,dir),dist+.5,true,RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,undefined,undefined,car.car.body);
@@ -360,8 +382,6 @@ export class GangDriveBy {
    }
    // An attack wave's shooter starts a burst only when its frequency lets it (CTaskSimpleGangDriveBy's 50).
    if(u.wave){if(!s.gunState.active&&!s.gunState.reload)u.wave.firing=engaged&&this.random()*100<u.wave.fireRate;engaged=engaged&&u.wave.firing;}
-   if(engaged&&!s.gunState.active&&!s.gunState.reload)s.aimPoint={...aim};
-   const oldTime=s.gunState.time;
    const fire=stepNpcGun(s.gunState,info,this.gunCache!.reloadSeconds,dt,engaged);
    if(fire){
     // CWeapon::FireInstantHit for the shooter (a ped, accuracy 60): the line on to the weapon's range, three times it at
@@ -388,7 +408,6 @@ export class GangDriveBy {
     else if(shot)accepted=this.hitPed?.(shot.collider.handle,info.damage,info.type,{x:direction.x,z:direction.z},end,shot.pedPiece,shooter)??false;
     finish?.(accepted);
    }
-   if(s.gunState.active&&s.gunState.time<oldTime)s.aimPoint={...aim};
   }
   private finishDriverDeath(u:AttackCar){
    if(!u.driverDying||u.seconds<u.driverDying.at+DIE_IN_CAR_OFFSET_MS/1000)return;

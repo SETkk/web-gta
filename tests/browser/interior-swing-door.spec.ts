@@ -87,3 +87,42 @@ test('the den back room has a route out and its map door swings on contact in bo
  });
  expect(errors).toEqual([]);
 });
+
+test('the burglary house door clears its box jamb and a scripted exit installs the street below',async({page})=>{
+ test.setTimeout(150000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
+ await endStoryMission(page);
+ await page.evaluate(()=>{
+  const r=(window as any).__game.missionForProfiling().runtime;
+  r.game.currentArea=8;
+  r.world.setPedAreaVisible(1,8);
+  r.world.setPedCoordinates(1,2812,-1169.84,1024.58);
+ });
+ await page.waitForFunction(()=>{
+  const g=(window as any).__game;
+  return g.terrainForProfiling()?.area===8&&g.sim.player.grounded;
+ },undefined,{timeout:40000});
+ await page.evaluate(()=>{
+  const w=(window as any).__game.missionForProfiling().runtime.world;
+  w.setCharHeading(1,270);
+  w.setCameraBehindPlayer();
+ });
+ await page.waitForTimeout(400);
+ await page.keyboard.down('KeyW');
+ try{
+  await page.waitForFunction(()=>(window as any).__game.sim.player.position.x>2814.4,undefined,{timeout:8000});
+ }finally{await page.keyboard.up('KeyW');}
+ // Home Invasion's daylight failure places the player just below this interior.
+ await page.evaluate(()=>{
+  const r=(window as any).__game.missionForProfiling().runtime;
+  r.world.setPedCoordinates(1,2808.784,-1178.054,24.356);
+  r.game.currentArea=0;
+  r.world.setPedHasUsedEntryExit(1,2807.776,-1174.782,20);
+ });
+ await page.waitForFunction(()=>{
+  const g=(window as any).__game,p=g.sim.player;
+  return g.terrainForProfiling()?.area===0&&p.grounded&&Math.abs(p.position.y-25)<1;
+ },undefined,{timeout:30000});
+ expect(await page.evaluate(()=>(window as any).__game.state().subsystemFaults)).toEqual([]);
+});

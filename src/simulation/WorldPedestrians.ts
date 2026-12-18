@@ -17,7 +17,7 @@ import {GangPedRoster,ZonePedRoster,raceAllowed,type PedZoneGroups} from './nati
 import {newPedTypeOrder,gangToCreateMembersOf,type PopulationTargets} from '../assets/populationCycle';
 import type {WorldAttractor} from './nativeScene';
 import {PED_ATTRACTOR} from '../assets/twoDEffect';
-import {AttractorQueue,NativeAttractorScanTimer,attractorAllowsModel,attractorHeading,scriptedAttractorDistance,type ScriptedAttractorCandidate,type ScriptedAttractorScan} from './nativeAttractors';
+import {AttractorQueue,NativeAttractorScanTimer,attractorAllowsModel,scriptedAttractorDistance,type ScriptedAttractorCandidate,type ScriptedAttractorScan} from './nativeAttractors';
 import {startLookAt,stepLookAt,shouldStartLookAt,lookAtDurationMs,LOOK_AT_RANGE,type LookAtTask} from './nativeIkLookAt';
 import {NATIVE_JUMP_GRAVITY,NATIVE_PED_AIR_RESISTANCE,turnToward} from './nativePlayerLocomotion';
 import {CLIMB,NativeClimbTask,initialClimbHeight,testForClimb,type ClimbEntity,type ClimbPedState} from '../ped/nativeClimb';
@@ -140,8 +140,6 @@ const PED_TYPE_PLAYER1=0,PED_TYPE_COP=6,PED_TYPE_GANG2=8,PED_TYPE_GANG7=13;
 const EVERYONE_ARMED_WEAPONS=[22,5,25,31,35] as const;
 /** The slut magnet's: WEAPON_DILDO1, _DILDO2, _VIBE1, _VIBE2. */
 const SLUT_MAGNET_WEAPONS=[10,11,12,13] as const;
-/** The Grove Street Families' gang index, PED_TYPE_GANG2. */
-const GANG_GROVE=1;
 /** eTaskType TASK_COMPLEX_AVOID_OTHER_PED_WHILE_WANDERING. */
 const TASK_AVOID_OTHER_PED_WHILE_WANDERING=917;
 /** CEventGunShot::AffectsPed's hearing range for game peds. */
@@ -274,7 +272,7 @@ export interface Pedestrian {
   boardingVehicle?:number;
   /** The looped CTaskSimpleStandStill CPed's constructor makes the default task: what a script's ped does with no
    * task of the script's own, which GET_SCRIPT_TASK_STATUS does not count as one. */
-  isDefault?:boolean}|{kind:'achieveHeading';heading:number}
+  isDefault?:boolean}|{kind:'smartFlee'}|{kind:'achieveHeading';heading:number}
   |{kind:'slideToCoord';x:number;z:number;heading:number;speed:number;remaining:number}
   /** CTaskComplexUseSwatRope: a renderer point for the rope's top (`top` its height), the share of the rope come down,
    * the seconds it has hung and the ground under it once looked up; the rope drawn while it lasts. */
@@ -896,7 +894,7 @@ export class WorldPedestrians {
   // A decision maker a script built itself answers before the ones the files carry, which is what wearing it
   // means; CDecisionMakerTypes holds both in the one table.
   const dm=this.scriptDecisionMaker?.(p.decisionMaker)??this.catalog?.decisionMakers?.[p.decisionMaker];
-  return dm&&makeDecision(dm,event,relationship,false,random);
+  return dm?makeDecision(dm,event,relationship,false,random):this.scriptDecisionFallback?.(p.decisionMaker,event,relationship);
  }
  /** The decision column for an event `source` raised (the player when undefined). The Families respect the player: the
   * script sets that relationship, which ComputeEventSourceType reads (authored; see nativeDecisionMaker). */
@@ -945,12 +943,41 @@ export class WorldPedestrians {
   if(target&&Math.hypot(target.position[0]-q.x,-target.position[1]-q.z)<=20)return;
   const n=this.nearestNode(q);if(n){p.target=n;p.previousNode=undefined;}
  }
+ scriptDecisionFallback?:(slot:number,event:number,relationship:Relationship)=>number|undefined;
+ /** Mission types can be hostile without belonging to a street gang. The ped
+  * scanner already returns nearby actors in distance order. Leave explicit
+  * orders alone, including the sequences that position the two sides. */
+ private scanMissionEnemies(p:Pedestrian,dt:number){
+  if(p.follow||p.retaliate>0||p.flee>0||this.hasScriptTask(p)||!allowsScriptThreatScan(p.threatScanner,false,false))return;
+  p.acquaintanceScan=(p.acquaintanceScan??0)-dt;
+  if(p.acquaintanceScan>0)return;
+  p.acquaintanceScan=ACQUAINTANCE_SCAN_SECONDS;
+  const hate=(p.acquaintance??this.pedTypeTable(pedTypeName(p))).get(ACQUAINTANCE_HATE);
+  if(!hate)return;
+  const state=p.actor.player;
+  for(const candidate of p.pedScanner?.entities??[]){
+   if(!candidate||candidate===p)continue;
+   const foe=candidate==='player'?undefined:candidate;
+   const type=foe?nativePedType(pedTypeName(foe)):PED_TYPE_PLAYER1;
+   if(type===undefined||!(hate&(1<<type))||(foe?foe.health:this.sim.player.health)<=0)continue;
+   if(foe&&(this.sameScriptGroup?.(p,foe)||p.party&&p.party===foe.party))continue;
+   const q=foe?foe.actor.player.position:this.sim.player.position;
+   if(!this.seesForAcquaintance(p,state.heading,Math.hypot(q.x-state.position.x,q.z-state.position.z),foe))continue;
+   const task=this.scriptDecisionMaker?.(p.decisionMaker)
+    ?this.decide(p,EVENT.acquaintancePedHate,RELATIONSHIP.threat)
+    :this.scriptDecisionFallback?.(p.decisionMaker,EVENT.acquaintancePedHate,RELATIONSHIP.threat);
+   if(task===TASK.killPedOnFoot)this.killPedOnFoot(p,foe,EVENT.acquaintancePedHate);
+   p.acquaintanceScan=ACQUAINTANCE_RAISED_SCAN_SECONDS;
+   return;
+  }
+ }
  /** CPedAcquaintanceScanner::FindClosestAcquaintance's tests for the player as the candidate (iOS 0x1003566e8): within the
   * scanner's radius (a gang ped's seeing range, 40) and its 40-unit cap; in front (dot > ms_fThresholdDotProduct, 0),
   * unless either is in a vehicle; and a line clear of buildings and objects from 0.75 above the ped's origin to 0.75
   * above his (a unit lower while he ducks). The lighting test, which lets a badly lit player be seen only close in, is not made (no ped lighting here). */
  /** Line-of-sight acquaintance check to another ped or the player (`target === undefined`). */
  private seesForAcquaintance(p:Pedestrian,heading:number,distance:number,target?:Pedestrian){
+  if(!target&&this.law?.native.everybodyBackOff)return false;
   const maxRange=p.ranges?.sense??(/^GANG(?:[1-9]|10)$/i.test(pedTypeName(p)??'')?GANG_SEEING_RANGE:PED_SEEING_RANGE);
   if(distance>Math.min(maxRange,GANG_SEEING_RANGE))return false;
   const q=p.actor.player.position,t=target?target.actor.player.position:this.sim.player.position;
@@ -1845,7 +1872,15 @@ export class WorldPedestrians {
   private canPanic(p:Pedestrian){
    return !p.officer&&!p.follow&&!(p.mission&&this.hasScriptTask(p))&&p.health>0&&!p.fleePlayer;
   }
-  frighten(position:{x:number;z:number},radius:number){for(const p of this.people)if(this.canPanic(p)&&Math.hypot(p.actor.player.position.x-position.x,p.actor.player.position.z-position.z)<radius){p.flee=Math.max(p.flee,8);p.fleeFrom={...position};this.onFlee?.(p,{...p.actor.player.position});}}
+  frighten(position:{x:number;z:number},radius:number,cause?:'explosion'|Pedestrian){
+   for(const p of this.people){
+    // A mission actor can be waiting for a sequence. A nearby impact must not
+    // scatter those bystanders. The victim still reacts to the hit itself.
+    if(cause!==undefined&&p.mission&&p!==cause)continue;
+    if(!this.canPanic(p)||Math.hypot(p.actor.player.position.x-position.x,p.actor.player.position.z-position.z)>=radius)continue;
+    p.flee=Math.max(p.flee,8);p.fleeFrom={...position};this.onFlee?.(p,{...p.actor.player.position});
+   }
+  }
   /** A ped by collider, living or dead, while it is in the world: where a fire on it burns (CFire::ProcessFire). */
   pedPosition(handle:number){const p=this.people.find(q=>q.collider.handle===handle);return p&&{position:{...p.body.translation()},dead:p.health<=0,submerged:this.submerged(p)};}
   /** DoBulletImpact samples the struck piece and the victim's health after GenerateDamageEvent for its blood FX. */
@@ -3052,7 +3087,8 @@ export class WorldPedestrians {
    const rise=PED_STAND_PROBE.radius*(1/hit.normal.y-1);
    const position={x,y:top-hit.timeOfImpact+.03+rise,z};
    const center={...position,y:position.y+PED_STAND_PROBE.halfHeight+PED_STAND_PROBE.radius};
-   if(!world.intersectionWithShape(center,NO_ROTATION,PED_STAND_PROBE,fixed))return position;
+   // Only static surfaces can support a spawn. A car or another pedestrian can still occupy it.
+   if(!world.intersectionWithShape(center,NO_ROTATION,PED_STAND_PROBE,RAPIER.QueryFilterFlags.EXCLUDE_SENSORS))return position;
   }
   /** A corner dealer (pedgrp.dat dealers): loiters on the spot until spooked. */
   private spawnDealer(node:PathNode,center:{x:number;z:number},{model,built}:NonNullable<ReturnType<WorldPedestrians['ambientDealerModel']>>){
@@ -3870,6 +3906,14 @@ export class WorldPedestrians {
  /** CTaskComplexSequence::m_CurrentTaskIndex of the ped's script sequence (GET_SEQUENCE_PROGRESS), -1 with none: a
   * single task given on its own is no sequence. */
  sequenceProgress(ped:Pedestrian){const s=ped.sequence;return s?.sequence?s.at-1:-1;}
+ private stepPlanarFlee(p:Pedestrian,dt:number){
+  if(p.fleePlayer&&!p.fleePlayer.direct&&p.flee>0&&p.fleeFrom){
+    const f=p.fleePlayer,player=f.from?f.from.actor.player.position:f.point??this.sim.player.position,q=p.actor.player.position;f.check-=dt;
+    // The legacy planar flee only retargets; the native panic event also needs the receiver's current event source.
+    if(f.check<=0){f.check=SMART_FLEE_CHECK_SECONDS;if(Math.hypot(player.x-p.fleeFrom.x,player.z-p.fleeFrom.z)>=SMART_FLEE_TOLERANCE)p.fleeFrom={x:player.x,z:player.z};}
+    if(Math.hypot(q.x-p.fleeFrom.x,q.z-p.fleeFrom.z)>=f.safe)p.flee=0;
+   }
+ }
  /** Begin the sequence's next task, skipping past the ones that are over as soon as they start. A repeating
   * sequence of nothing but those would never yield, so it is given one pass through its tasks. */
  private startNextOrder(ped:Pedestrian){
@@ -4087,11 +4131,16 @@ export class WorldPedestrians {
     break;
    }
    case 'smartFlee':{
-    ped.flee=Math.max(ped.flee,order.seconds===Number.POSITIVE_INFINITY?Number.MAX_SAFE_INTEGER:order.seconds);
+    ped.order={kind:'smartFlee'};
+    ped.flee=order.seconds===Number.POSITIVE_INFINITY?Number.MAX_SAFE_INTEGER:order.seconds;
     // The script's point is in its own coordinates; the browser's are the renderer's. A point at the very spot the ped
     // stands on leaves CTaskComplexSmartFleePoint no direction; CVector::Normalise turns that zero vector into (1, 0, 0),
     // so the ped flees east rather than standing for the whole flight.
-    const q=ped.actor.player.position,from={x:order.from.x,z:-order.from.y};
+    // A sequence can spend seconds on earlier tasks before the flight actually starts.
+    const source=order.threat===undefined?undefined:this.resolveScriptPed?.(order.threat);
+    const origin=source==='player'?this.sim.player.position:source?.actor.player.position;
+    const q=ped.actor.player.position,from=origin?{x:origin.x,z:origin.z}:{x:order.from.x,z:-order.from.y};
+    ped.fleePlayer={safe:order.safe,check:SMART_FLEE_CHECK_SECONDS,from:source==='player'?undefined:source,point:source?undefined:from};
     ped.fleeFrom=from.x===q.x&&from.z===q.z?{x:from.x-1e-3,z:from.z}:from;
     this.onFlee?.(ped,{...ped.actor.player.position});
     break;
@@ -5702,8 +5751,8 @@ export class WorldPedestrians {
   // A low collider allows the vehicle to pass over a knocked-down civilian.
   setFallenCollider(p);
   // The impact interrupts walking until get-up. Apply the same panic policy to
-  // the victim and bystanders, preserving the target of explicit flee tasks.
-  this.frighten(p.actor.player.position,12);
+  // the victim and ambient bystanders, preserving explicit flee tasks.
+  this.frighten(p.actor.player.position,12,p);
   if(this.canPanic(p))p.fleeFrom={x:p.actor.player.position.x-x/length*2,z:p.actor.player.position.z-z/length*2};
  }
    punch(){
@@ -5713,7 +5762,6 @@ export class WorldPedestrians {
     const now=typeof performance!=='undefined'?performance.now()/1000:0;
     const prevStage=NATIVE_UNARMED_STAGES[this.combo];
     const next=this.combo=nextChainIndex(this.combo, now-this.lastPunchAt, prevStage.chain);
-    const stage=NATIVE_UNARMED_STAGES[next];
     const anim=next===1?'fighta_2':next===2?'fighta_3':'fighta_1';
     this.cooldown=chainCooldown(NATIVE_MELEE_COMBOS.UNARMED, next);
    // Lock on via FindPedToAttack: closest to the camera-forward line (gang discount).
@@ -6784,12 +6832,7 @@ export class WorldPedestrians {
     const {tracked,shooting}=p.fleePlayer;
     if(!shooting?.approach&&!shooting?.entry&&(p.flee>0||fleeExpired))this.stepTrackedFlee(p,p.fleePlayer,tracked,dt,fleeExpired);
    }
-   else if(p.fleePlayer&&!p.fleePlayer.direct&&p.flee>0&&p.fleeFrom){
-    const f=p.fleePlayer,player=f.from?f.from.actor.player.position:f.point??this.sim.player.position,q=p.actor.player.position;f.check-=dt;
-    // The legacy planar flee only retargets; the native panic event also needs the receiver's current event source.
-    if(f.check<=0){f.check=SMART_FLEE_CHECK_SECONDS;if(Math.hypot(player.x-p.fleeFrom.x,player.z-p.fleeFrom.z)>=SMART_FLEE_TOLERANCE)p.fleeFrom={x:player.x,z:player.z};}
-    if(Math.hypot(q.x-p.fleeFrom.x,q.z-p.fleeFrom.z)>=f.safe)p.flee=0;
-   }
+   else this.stepPlanarFlee(p,dt);
    if(p.flee<=0)p.fleePlayer=undefined;
    if(p.event&&!this.answering(p))p.event=undefined;
    // CTaskComplexOnFire's CTaskComplexSmartFleeEntity: sprint away from the player while the fire lasts,
@@ -6847,7 +6890,9 @@ export class WorldPedestrians {
    if(objectSteer){dx=objectSteer.dx;dz=objectSteer.dz;orderSpeed=objectSteer.speed;}
    else if(p.order&&p.health>0&&p.down===0){
     if(p.order.kind==='dive'){dx=0;dz=0;if(!p.evade)this.startNextOrder(p);}
-    else if(p.order.kind==='standStill'){
+    else if(p.order.kind==='smartFlee'){
+     dx=0;dz=0;if(p.flee<=0)this.startNextOrder(p);
+    }else if(p.order.kind==='standStill'){
      dx=0;dz=0;p.order.remaining-=dt;if(p.order.remaining<=0)this.startNextOrder(p);
     }else if(p.order.kind==='killPed'){
      // Over once the target is dead or gone (or the player dead), or when the task's own time runs out; the
@@ -7465,6 +7510,7 @@ export class WorldPedestrians {
    const killTaskPaused=p.order?.kind==='killPed'&&p.order.safePauseUntil!==undefined;
    if(!killTaskPaused&&!p.officer&&p.health>0&&p.down===0){
     const t=this.sim.player.position,d=Math.hypot(t.x-state.position.x,t.z-state.position.z);
+    if(p.mission&&p.gang===undefined)this.scanMissionEnemies(p,dt);
     if(p.gang!==undefined&&!p.follow&&!p.turfFoe&&p.retaliate<=0&&p.flee<=0){
      p.acquaintanceScan=(p.acquaintanceScan??this.turfRandom()*ACQUAINTANCE_FIRST_SCAN_SECONDS)-dt;
      if(p.acquaintanceScan<=0){
@@ -7502,8 +7548,14 @@ export class WorldPedestrians {
      }
     }
     // CTaskComplexKillPedOnFoot holds until the player gets clear of it.
-    if(p.turfFoe&&d>PED_SEEING_RANGE*4)p.turfFoe=false;
-    if(p.attackWave||p.warFoe||p.turfFoe){
+    // SET_EVERYONE_IGNORE_PLAYER also interrupts a street fight already in progress.
+    // Keep rival targets and explicit mission orders, which have their own task lifetime.
+    const ignorePlayer=this.law?.native.everybodyBackOff;
+    if(p.turfFoe&&(ignorePlayer||d>PED_SEEING_RANGE*4))p.turfFoe=false;
+    if(ignorePlayer&&!p.foe&&!p.order){
+     p.retaliate=0;p.fight=undefined;p.pistolWhip=undefined;p.taunt=undefined;
+    }
+    if(!ignorePlayer&&(p.attackWave||p.warFoe||p.turfFoe)){
      if(p.retaliate<=0)this.giveStartOfFightWeapon(p);
      this.checkStandingOnEntityPistol(p,undefined);
      p.retaliate=Math.max(p.retaliate,2);p.flee=0;

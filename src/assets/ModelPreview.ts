@@ -60,7 +60,7 @@ export class ModelPreview {
   private overlays: ReturnType<typeof collisionOverlay>[] = [];
   private overlayLines = 0;
   private observer: ResizeObserver;
-  constructor(private canvas: HTMLCanvasElement, private collisionVisible = true) {
+  constructor(canvas: HTMLCanvasElement, private collisionVisible = true) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }); this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     // Unlit raw vertex-color inspection, not an attempt to reproduce the game's complete pipeline.
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace; this.renderer.setClearColor(0x202720);

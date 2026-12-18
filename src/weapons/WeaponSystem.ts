@@ -289,6 +289,7 @@ export class WeaponSystem {
   let seats=this.aimSeatKeys.get(target.car);if(!seats){seats=new Map();this.aimSeatKeys.set(target.car,seats);}
   let key=seats.get(slot);if(key===undefined){key=this.nextAimSeatKey--;seats.set(slot,key);}return key;
  }
+ appendObjectTargets?:(targets:AimCandidate[])=>void;
  /** Touch lock-on uses the existing authored angular picker, with the native vehicle eligibility gate.
   * Stable negative seat keys cannot alias on-foot Rapier collider handles. Mouse rays do not use this list. */
  automaticAimTargets():AimCandidate[]{
@@ -298,8 +299,9 @@ export class WeaponSystem {
     !pedCanBeTargettedVehicleWise(true,{bike:t.bike,pedTargetable:t.car.pedTargetable}))continue;
    const handle=this.seatKey(t);
    const position=seatedHeadPoint(t);
-   targets.push({handle,position:{...position},crew:t.crew});
+   targets.push({handle,position:{...position},crew:t.crew,vehicleBody:t.car.car.body.handle});
   }
+  this.appendObjectTargets?.(targets);
   return targets;
  }
  /** A seated ped hit through the window: the host applies CPed damage and CTaskComplexDieInCar. */
@@ -611,7 +613,7 @@ export class WeaponSystem {
   // CreateAndPlayFxWithSound: the FX and its sound together, -36 dB for a molotov, neither for a molotov that lands in
   // water, and neither for a grenade blast with a victim (the reversed case leaves that branch empty).
   const silent=underwater||type===EXPLOSION_TYPE.grenade&&!!victim;
-  this.explosions++;if(!silent){if(makeSound)this.onSound?.('explosion',type===EXPLOSION_TYPE.molotov?-36:0,position);this.effect('explosion',position,position,.8,params.radius);this.fx?.explosion(type,position);}this.pedestrians()?.frighten(position,45);
+  this.explosions++;if(!silent){if(makeSound)this.onSound?.('explosion',type===EXPLOSION_TYPE.molotov?-36:0,position);this.effect('explosion',position,position,.8,params.radius);this.fx?.explosion(type,position);}this.pedestrians()?.frighten(position,45,'explosion');
   if(params.force>0)this.blast(position,params,victim,byPlayer);
   if(type===EXPLOSION_TYPE.molotov){
    this.molotovs.push({position,remaining:params.durationMs/1000});if(!underwater)this.explosionFires(position,true,byPlayer);
@@ -1398,7 +1400,6 @@ export class WeaponSystem {
  /** Pedestrian handles on fire with the seconds left to burn. */
  get burning(){const out=new Map<number,number>();for(const f of this.fires.active)if(f.target?.kind==='ped')out.set(f.target.key as number,Math.max(0,(f.timeToBurn-this.nowMs)/1000));return out;}
  private readonly toNative=(v:Vec3)=>({x:v.x,y:-v.z,z:v.y});
- private readonly fromNative=(v:Vec3)=>({x:v.x,y:v.z,z:-v.y});
  private fireClock(){return {nowMs:this.nowMs,random:Math.random};}
  roadblockFire(position:Vec3,car?:import('../simulation/WorldCar').WorldCar){
   const key=car??new Vector3(position.x,position.y,position.z);
@@ -1546,7 +1547,7 @@ export class WeaponSystem {
     // The damage response that lets an extinguisher douse a burning ped is a retail stub: a water shot reaching one puts its fire out.
     if(shot.weapon===42)this.fires.fireOn(person.handle)?.extinguish();
     // Spray can and extinguisher hits are sprays; only burning (the fire manager) is fire damage.
-    this.damage(person.handle,info.damage,normalize(shot.velocity),false,'spray',{weapon:shot.weapon});shot.executed=true;
+    this.damage(person.handle,info.damage,normalize(shot.velocity),false,'spray',{weapon:shot.weapon,byPlayer:shot.creator===undefined});shot.executed=true;
    }
    // CWorld::SprayPaintWorld: a spray-can shot that reaches a tag is spent; one that finishes a tag plays the
    // part-mission-complete chime for the player.

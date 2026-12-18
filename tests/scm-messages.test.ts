@@ -6,7 +6,6 @@ import type {ScmWorldCommands} from '../src/engine/ScmThread';
 
 const int=(n:number)=>{const a=new Uint8Array(5);a[0]=1;new DataView(a.buffer).setInt32(1,n,true);return [...a];};
 const float=(n:number)=>{const a=new Uint8Array(5);a[0]=6;new DataView(a.buffer).setFloat32(1,n,true);return [...a];};
-const global=(n:number)=>[2,n&255,n>>8];
 const key=(s:string)=>[9,...Array.from({length:8},(_,i)=>s.charCodeAt(i)||0)];
 const op=(name:string|number,...args:number[][])=>{const n=typeof name==='number'?name:scmOpcode(name);return [n&255,n>>8,...args.flat()];};
 function run(code:number[][],nowMs=0,world?:ScmWorldCommands){

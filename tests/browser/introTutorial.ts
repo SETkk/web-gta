@@ -21,7 +21,7 @@ type TutorialTouch={
  sampleTutorial?(sample:{ms:number;leg:number;x:number;y:number;speed:number;riding:boolean;contacts:string[]}):Promise<void>;
 };
 export async function rideTutorialToJohnsonHouse(page:Page,bike:number,at:{x:number;y:number},touch?:TutorialTouch){
- const enter=async()=>touch?touch.tap('Enter'):page.keyboard.press('KeyF',{delay:150});
+ const enter=async(exit=false)=>touch?touch.tap(exit?'Exit':'Enter'):page.keyboard.press('KeyF',{delay:150});
  const walk=async(to:{x:number;y:number},radius:number)=>{
   const deadline=Date.now()+20000;
   let last:unknown;
@@ -126,7 +126,7 @@ export async function rideTutorialToJohnsonHouse(page:Page,bike:number,at:{x:num
   await hold(keys,135,true);
  }
  if(!arrived)throw new Error(`Tutorial BMX did not reach Grove Street: ${JSON.stringify(recent)}`);
- await enter();
+ await enter(true);
  await page.waitForFunction(()=>(window as any).__game.missionForProfiling().runtime.world.pedVehicle(1)==null);
  const {contact,exit,bikeAt}=await page.evaluate(handle=>{
   const r=(window as any).__game.missionForProfiling().runtime;

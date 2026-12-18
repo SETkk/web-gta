@@ -68,6 +68,22 @@ export class NativeText {
  get(key:string){
   if(!key||key[0]===' ')return '';
   const hash=gxtKeyHash(key),touch=touchText&&controlNaming()==='touch'?touchText:undefined;
+  // A finger held on Fire also steers the spray in both axes.
+  if(touch&&this.mission?.name==='SWEET1'&&key==='SWE1_D')return 'Face the tag. Hold ~k~~PED_FIREWEAPON~ and slide your finger to aim.';
+  // Touch Aim latches. Swiping the camera releases the current lock, while the weapon icon changes guns.
+  if(touch&&this.mission?.name==='SWEET2'){
+   if(key==='HOOD2B')return 'While aiming, swipe toward another target to switch.';
+   if(key==='HOOD2C')return 'Tap ~k~~PED_LOCK_TARGET~, then drag the screen to aim manually.';
+  }
+  // On touch the hydraulic stick replaces the horn, including during the contest.
+  if(touch&&this.mission?.name==='SWEET6'){
+   if(key==='S6_36')return 'Drag HYDRAULICS to tilt the car. Tap ~k~~TOGGLE_SUBMISSIONS~ to hop.';
+   if(key==='S6_41')return 'Tap HYDRAULICS to raise or lower the car.';
+   if(key==='S6_39')return 'When an arrow reaches the circle, drag HYDRAULICS in that direction.';
+  }
+  // The browser forklift uses vertical travel on the Lift widget.
+  // Its pad axis is positive down, which raises the forks.
+  if(touch&&this.mission?.name==='RYDER2'&&key==='RY2_68')return 'Drag LIFT down to raise the forks or up to lower them.';
   return touch?.MAIN?.[hash]??this.gxt.main.get(hash)??(this.mission&&touch?.[this.mission.name]?.[hash])??this.mission?.table.get(hash)??'';
  }
  /** Whether a key is in MAIN or the loaded mission table. */
@@ -149,14 +165,14 @@ const TOUCH_MENU:Readonly<Record<string,string>>={GO_FORWARD:'▲',GO_BACK:'▼'
 /** How the HUD's text names controls: by the keys, the touch buttons (the steering as the settings give it, a script
  * menu's own while one is up), or a game controller's buttons while one is played; flying, by an aircraft's buttons.
  * A touch screen whose keyboard is being played (`keys`, a tablet's) names the keys. */
-interface ControlNaming{touch:boolean;steering:'stick'|'arrows'|'tilt';flying:boolean;bicycle?:boolean;jetpack?:boolean;menu?:boolean;pad?:'playstation'|'xbox';keys?:boolean}
+interface ControlNaming{touch:boolean;steering:'stick'|'arrows'|'tilt';flying:boolean;bicycle?:boolean;vehicle?:boolean;jetpack?:boolean;menu?:boolean;pad?:'playstation'|'xbox';keys?:boolean}
 let naming:ControlNaming={touch:false,steering:'stick',flying:false},controlNames=BROWSER_CONTROLS,touchNames=false;
 function rebuildControlNames(){
  const touch=naming.touch&&!naming.keys;
  touchNames=touch||!!naming.pad;
  controlNames=naming.pad?{...BROWSER_CONTROLS,...padControlNames(naming.pad,naming.flying)}
   :touch?{...BROWSER_CONTROLS,...TOUCH_CONTROLS,...TOUCH_STEERING[naming.steering],...naming.flying?TOUCH_FLYING:{},
-   ...naming.bicycle&&!naming.flying?{VEHICLE_FIREWEAPON_ALT:'BUNNY HOP'}:{},...naming.menu?TOUCH_MENU:{}}:BROWSER_CONTROLS;
+   ...naming.bicycle&&!naming.flying?{VEHICLE_FIREWEAPON_ALT:'BUNNY HOP'}:{},...naming.vehicle?{VEHICLE_ENTER_EXIT:'EXIT'}:{},...naming.menu?TOUCH_MENU:{}}:BROWSER_CONTROLS;
 }
 /** Name the controls in HUD text by the touch buttons rather than the keys: the steering as the settings give it, and
  * the buttons an aircraft has while flying. Left out, the steering and the flying stay as they were; off, the keys

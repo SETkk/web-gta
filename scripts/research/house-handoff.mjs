@@ -2,11 +2,11 @@
 // Walking and dismounting use the same touch surface as the ride.
 import { appendFileSync, writeFileSync } from 'node:fs';
 
-export async function followToRyder(page, phone, dir) {
+export async function followToRyder(page, phone, dir, { saveReload = false } = {}) {
   const trace = dir + '/house.jsonl';
   writeFileSync(trace, '');
   const shot = (name) => page.screenshot({ path: dir + '/house-' + name + '.jpg' });
-  let answered = false;
+  let answered = false, talking = false;
   async function sample(phase) {
     const s = await page.evaluate(() => {
       const g = window.__game,
@@ -32,6 +32,11 @@ export async function followToRyder(page, phone, dir) {
         tutorial: get(65),
         stage: get(448),
         passes: r.game.stats.get(147),
+        lastPassed: r.game.missionPassedKey,
+        respect: r.game.stats.get(224),
+        cash: g.sim.money,
+        attempts: r.game.stats.get(146),
+        saving: !!document.querySelector('dialog[aria-labelledby="checkpoint-title"][open]'),
         health: g.sim.player.health,
         contact: [coord(465), coord(466), coord(467)],
         visible: !!marker && marker.sprite === get(443),
@@ -68,8 +73,10 @@ export async function followToRyder(page, phone, dir) {
           );
           last = s.time;
         }
+        if (s.faults?.length || s.abandoned?.length || s.skipped.length || s.health <= 0)
+          throw Error('Failed during ' + phase);
+        if (answered && s.help === 'CELSKIP') talking = true;
         if (done(s)) return s;
-        if (s.faults?.length || s.abandoned?.length || s.health <= 0) throw Error('Failed during ' + phase);
         if (
           !answered &&
           s.help === 'ANSWER' &&
@@ -120,7 +127,7 @@ export async function followToRyder(page, phone, dir) {
   await phone.drive([], false);
   const before = await sample('passed');
   if (before.vehicle > 0) {
-    await phone.tap('Enter');
+    await phone.tap('Exit');
     await until('dismount', (s) => !(s.vehicle > 0) && s.grounded);
   }
   await walk('sidewalk', 2495.3, -1684);
@@ -135,6 +142,59 @@ export async function followToRyder(page, phone, dir) {
     (s) => s.transition === 0,
     () => [2497.5, -1694.5],
   );
+  if (saveReload) {
+    const disc = await page.evaluate(() => {
+      const globals = window.__game.missionForProfiling().runtime.globals;
+      return [886, 904].map((i) => globals.getFloat32(i * 4, true));
+    });
+    // Walk through the opening next to the stairs, clear of the potted plant.
+    await walk('hall', 2495.6, -1702.2, 0.55);
+    await walk('room', 2495.6, -1705, 0.55);
+    await until(
+      'disc',
+      (s) => s.saving,
+      () => disc,
+    );
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('Slot 1 Empty').tap();
+    await button('Save checkpoint').tap();
+    const saved = await until('saved', (s) => !s.saving && settled(3)(s));
+    // Retain only the slot this fresh, isolated browser context just earned.
+    const slot = await page.evaluate(() => localStorage.getItem('web-gta.progress.v1'));
+    if (!slot) throw Error('No checkpoint in slot 1');
+    writeFileSync(dir + '/slot-1.json', slot);
+    await page.reload();
+    await button('Start Game').tap({ timeout: 90000 });
+    await button('Load Game').tap();
+    await page.getByRole('button', { name: /^Slot 1 / }).tap();
+    await button('Load selected game').tap();
+    await page.waitForFunction(
+      () => {
+        const g = window.__game,
+          s = g?.state();
+        return (
+          s?.lighting.area === 3 &&
+          !s.entryExits.loading &&
+          s.player.grounded &&
+          !s.terrainHold &&
+          s.fadeAlpha === 0 &&
+          g.missionForProfiling()?.playerControl
+        );
+      },
+      undefined,
+      { timeout: 90000 },
+    );
+    const restored = await sample('restored');
+    await shot('restored');
+    for (const key of ['stage', 'lastPassed', 'passes', 'attempts', 'tutorial', 'respect', 'cash']) {
+      if (saved[key] !== restored[key])
+        throw Error(`Reload changed ${key} from ${saved[key]} to ${restored[key]}`);
+    }
+    if (restored.lastPassed !== 'INTRO_1' || restored.passes !== 1 || restored.tutorial < 2)
+      throw Error('First pass missing from the saved game');
+    await walk('hall-return', 2495.6, -1702.2, 0.55);
+    await walk('door-return', 2497.5, -1695);
+  }
   await until(
     'leave',
     (s) => s.transition !== 0 || s.area === 0,
@@ -157,6 +217,8 @@ export async function followToRyder(page, phone, dir) {
     (s) => s.contact,
     75000,
   );
+  if (!answered || !talking || after.help === 'CELSKIP')
+    throw Error('Did not observe the first phone call through the mission handoff');
   if (
     after.passes !== before.passes ||
     after.stage !== before.stage ||

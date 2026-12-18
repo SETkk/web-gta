@@ -9,7 +9,7 @@ test('a follower retains bullet protection through boarding, seated wounds and e
  const made=await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling(),p=g.sim.player.position;return {car:m.vehicles.create(492,{x:p.x+8,y:-p.z,z:p.y+1},0),ped:m.peds.create(8,'FAM1',{x:p.x+5,y:-p.z,z:p.y})};});
  await page.waitForFunction(({car,ped})=>{const m=(window as any).__game.missionForProfiling();return !!m.vehicles.entity(car)&&!!m.peds.entity(ped);},made,{timeout:45000});
  const boarded=await page.evaluate(({car,ped})=>{
-  const g=(window as any).__game,m=g.missionForProfiling(),v=m.vehicles.entity(car),p=m.peds.entity(ped),entry=g.carEntry();m.runtime.world.freezeVehiclePosition(car,true);m.runtime.world.warpPedIntoCar(1,car);
+  const g=(window as any).__game,m=g.missionForProfiling(),p=m.peds.entity(ped),entry=g.carEntry();m.runtime.world.freezeVehiclePosition(car,true);m.runtime.world.warpPedIntoCar(1,car);
   p.follow=true;p.followSlot=0;p.health=1000;p.noCriticalHits=true;p.onlyDamagedByPlayer=true;p.bulletProofVest=true;p.proofs={bullet:true,fire:false,explosion:true,collision:false,melee:false};
   const taken=g.pedestrians().boardPassenger(p.id);if(!taken)throw Error('Follower did not board');entry.passengers.push({...taken,seat:1});
   return {id:p.id,proofs:taken.keep.proofs,onlyPlayer:taken.keep.onlyDamagedByPlayer,vest:taken.keep.bulletProofVest};

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Scene } from 'three';
 import { afterEach, expect, test, vi } from 'vitest';
 import { WORLD_STALL_MS } from '../src/assets/downloadStall';
@@ -88,4 +89,71 @@ test('progress extends the download deadline and replacing a cutscene aborts the
     expect(cutscene.state).toBe('failed');
     expect(cutscene.error).toContain('download stalled');
   } finally { cutscene.dispose(); }
+});
+
+test('an exhausted retry holds the script until a fresh retry or explicit release', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(manifest()).mockImplementation(async () => new Response(null,{status:503}));
+  vi.stubGlobal('fetch',fetch);
+  const scene = player();
+  try {
+    await scene.whenReady();
+    scene.begin('recovery');
+    await vi.waitFor(() => expect(scene.decision).toBe('scene'));
+    expect(scene.scriptState).toBe('loading');
+    expect(scene.retry()).toBe(true);
+    expect(scene.retry()).toBe(false);
+    await vi.waitFor(() => expect(scene.decision).toBe('scene'));
+    expect(fetch).toHaveBeenCalledTimes(5);
+    expect(fetch.mock.calls[3][1].cache).toBe('reload');
+    expect(scene.scriptState).toBe('loading');
+    scene.continueAfterFailure();
+    expect(scene.scriptState).toBe('failed');
+    expect(scene.retry()).toBe(false);
+    scene.clear();
+    expect(scene.scriptState).toBe('none');
+    expect(scene.decision).toBeUndefined();
+  } finally { scene.dispose(); }
+});
+
+test('a partial cast requires a decision and clearing the scene cancels the retry',async()=>{
+  const data = readFileSync('public/play/cuts/prolog1.csb');
+  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce(manifest()).mockResolvedValueOnce(new Response(data)));
+  const scene = player();
+  // Isolate the cast lookup from the world archive.
+  const unavailable = vi.spyOn(scene as unknown as { model(name:string): Promise<undefined> }, 'model')
+    .mockRejectedValue(new Error('model transfer failed'));
+  try {
+    await scene.whenReady();
+    scene.begin('recovery');
+    await vi.waitFor(() => expect(scene.decision).toBe('cast'));
+    expect(unavailable).toHaveBeenCalledTimes(6);
+    expect(scene.scriptState).toBe('loading');
+    expect(scene.start()).toBe(false);
+    scene.continueAfterFailure();
+    expect(scene.scriptState).toBe('loaded');
+    expect(scene.start()).toBe(true);
+    scene.clear();
+    expect(scene.retry()).toBe(false);
+  } finally { scene.dispose(); }
+});
+
+test('a cached catalog missing a scene holds its owner and reloads the catalog on Retry',async()=>{
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({cutscenes:{}}))
+    .mockResolvedValueOnce(manifest()).mockResolvedValueOnce(new Response(null,{status:404}));
+  vi.stubGlobal('fetch',fetch);
+  const scene = player();
+  try {
+    await scene.whenReady();
+    expect(scene.begin('recovery')).toBe(true);
+    await vi.waitFor(() => expect(scene.decision).toBe('scene'));
+    expect(scene.scriptState).toBe('loading');
+    expect(scene.retry()).toBe(true);
+    await vi.waitFor(() => expect(scene.error).toContain('HTTP 404'));
+    expect(fetch.mock.calls.map(([url])=>url.pathname)).toEqual(['/cuts/manifest.json','/cuts/manifest.json','/cuts/recovery.csb']);
+    expect(fetch.mock.calls[1][1].cache).toBe('reload');
+    expect(scene.publishes('recovery')).toBe(true);
+    scene.clear();
+    expect(scene.decision).toBeUndefined();
+    expect(scene.retry()).toBe(false);
+  } finally { scene.dispose(); }
 });

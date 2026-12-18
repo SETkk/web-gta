@@ -55,12 +55,17 @@ describe('CMenuSystem',()=>{
   expect([menus.numInUse,menus.currentMenuInUse,menus.checkForSelected(0)]).toEqual([1,1,MENU_UNDEFINED]);
  });
 
- test('a number rides in its cell, and a whole column clears them',()=>{
+ test('building the mod shop cost column preserves the selected paintjob number',()=>{
   const {menus,id}=menuWith(['A']);
-  menus.insertOneMenuItemWithNumber(id,1,0,'PRICE',50,-1);
-  expect(menus.menus[id]!.numbers[1][0]).toBe(50);
-  menus.insertMenu(id,2,undefined,[]);
-  expect(menus.menus[id]!.numbers[1][0]).toBe(-1);
+  menus.insertOneMenuItemWithNumber(id,0,0,'PJOB',2,-1);
+  menus.insertOneMenuItemWithNumber(id,1,0,'OLD',25,30);
+  menus.insertMenu(id,1,'COST',['DUMMY']);
+  const m=menus.menus[id]!;
+  expect([m.numbers[1][0],m.secondNumbers[1][0]]).toEqual([-1,-1]);
+  menus.insertOneMenuItemWithNumber(id,1,0,'DOLLAR',500,-1);
+  expect([m.numbers[0][0],m.numbers[1][0]]).toEqual([2,500]);
+  menus.insertMenu(id,0,'UPGRADE',[]);
+  expect([m.numbers[0][0],m.numbers[1][0]]).toEqual([-1,500]);
  });
 
  test('a grid moves by columns and rows and reads its colours',()=>{

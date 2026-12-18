@@ -38,10 +38,30 @@ function restFrame(model: DffModel, index: number): RestFrame {
 /** The clip without the tracks that name a frame the model does not have, as RpAnimBlend leaves alone a track with
  * no matching node: a script's "_P" clips (the vending machine's, the food carts') carry a track for the prop in the
  * hand beside the ped's bones. */
-export function withoutForeignTracks(model: DffModel, clip: NativeAnimation): NativeAnimation {
+export function withoutForeignTracks(model: DffModel, clip: NativeAnimation, aliases?: ReadonlyMap<string, string>): NativeAnimation {
   const frames = frameIndex(model);
-  const known = clip.tracks.filter(track => ((track.boneId >= 0 ? frames.byBone.get(track.boneId) : frames.byName.get(track.name.trim().toLowerCase())) ?? []).length === 1);
-  return known.length === clip.tracks.length ? clip : { ...clip, tracks: known };
+  let changed = false;
+  const known: NativeAnimation['tracks'] = [];
+  for (const track of clip.tracks) {
+    const name = track.name.trim().toLowerCase();
+    const matches = track.boneId >= 0 ? frames.byBone.get(track.boneId) : frames.byName.get(name);
+    if (matches?.length === 1) { known.push(track); continue; }
+    changed = true;
+    if (track.boneId >= 0 || matches) continue;
+    const alias = aliases?.get(name);
+    if (alias && frames.byName.get(alias)?.length === 1) {
+      known.push({ ...track, name: alias });
+      continue;
+    }
+    // Some name-bound IFP tracks include the HAnim tag in the name
+    // (INTRO1B's bouquet). Only use it when both identifiers agree.
+    const tagged = /^(.+?)\s*\(tag(\d+)\)$/.exec(name);
+    if (!tagged) continue;
+    const boneId = Number(tagged[2]), indices = frames.byBone.get(boneId);
+    if (indices?.length === 1 && model.frames[indices[0]].name.trim().toLowerCase() === tagged[1])
+      known.push({ ...track, boneId });
+  }
+  return changed ? { ...clip, tracks: known } : clip;
 }
 /** One instance's frame hierarchy excludes models attached below its bones (weapons, held props, jetpacks).
  * A wrapper containing two peer instances still visits both, so duplicate-frame validation remains effective. */

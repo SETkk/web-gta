@@ -159,3 +159,26 @@ test('touch controls move CJ, turn the camera and press the game\'s buttons',asy
  expect(await page.evaluate(async()=>{const gxt='/src/assets/gxt.ts',{gxtHudText}=await import(gxt);return gxtHudText('~k~~VEHICLE_STEERLEFT~ and ~k~~VEHICLE_STEERRIGHT~ steer.');})).toBe('the ARROWS steer.');
  expect(errors).toEqual([]);
 });
+
+test('the compact crouch widget tracks actual stance across jump and sprint',async({page})=>{
+ await page.setViewportSize({width:667,height:375});
+ await page.goto('/?touch=1');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).tap();
+ await endStoryMission(page);
+ const crouch=page.getByRole('button',{name:'Crouch',exact:true});
+ const player=()=>page.evaluate(()=>(window as any).__game.state().player);
+ await expect.poll(async()=>(await player()).grounded).toBe(true);
+ await crouch.tap();
+ await expect.poll(async()=>(await player()).crouched).toBe(true);
+ await expect(crouch).toHaveAttribute('aria-pressed','true');
+ const y=(await player()).position.y;
+ await page.getByRole('button',{name:'Jump',exact:true}).tap();
+ await expect(crouch).toHaveAttribute('aria-pressed','false');
+ expect((await player()).crouched).toBe(false);
+ expect((await player()).position.y).toBeLessThan(y+.5);
+ await crouch.tap();
+ await expect(crouch).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'Sprint',exact:true}).tap();
+ await expect(crouch).toHaveAttribute('aria-pressed','false');
+ expect((await player()).crouched).toBe(false);
+});

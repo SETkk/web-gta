@@ -1,5 +1,9 @@
 # Gameplay and checkpoint audit
 
+## Opening checks · December 17
+
+[Story recovery and the first save](story-recovery.md) covers scene, cast and audio failures, a missing prop, phone prompts and the continuous touch route from New Game.
+
 ## First session checks · December 16
 
 [First ride controls](first-ride-controls.md) covers a stale car icon after a bicycle appeared, full steering lock after a pause, a late permission answer that changed the saved controls, and turning the phone while the house save slots were open.

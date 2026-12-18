@@ -15,7 +15,7 @@ export type PlayerBodyVariant='normal'|'fat'|'ripped';
 /** Read native body variants with acquired vest, jeans and sneaker options: one of the three bodies whole, or the
  * three blended by CClothesBuilder's ratios (`blendPlayerBody.ts`), skin textures and all. Other clothing slots remain
  * a separate step. */
-export function readPlayerBaseBody(files:ReadonlyMap<string,Uint8Array>,variant:PlayerBodyVariant|PlayerBodyRatios='normal',outfit:'bare'|'vest'|'classic'='bare',cutscene=false){
+export function readPlayerBaseBody(files:ReadonlyMap<string,Uint8Array>,variant:PlayerBodyVariant|PlayerBodyRatios='normal',outfit:'bare'|'vest'|'classic'='bare',cutscene=false,tank?:'black'){
  const ratios=typeof variant==='object'?variant:undefined;
  requireAsset(!ratios||[ratios.normal,ratios.fat,ratios.ripped].every(r=>Number.isFinite(r)&&r>=0&&r<=1),'Invalid player body ratios.');
  const clump=ratios?2:{normal:2,fat:1,ripped:0}[variant as PlayerBodyVariant];
@@ -58,6 +58,15 @@ export function readPlayerBaseBody(files:ReadonlyMap<string,Uint8Array>,variant:
  for(const [slot,dictionary,raster] of garments){
   const layers=decodeNamedTextures([raster],bytes(dictionary));
   requireAsset(layers.length===1,`${dictionary} requires garment raster ${raster}.`);
+  // The two tank colours share the same model. The published set has only the
+  // white layer. Tint its freshly decoded cloth before compositing onto skin.
+  if(slot===0&&tank==='black'){
+   const rgba=layers[0].mips[0].data;
+   for(let i=0;i<rgba.length;i+=4){
+    const shade=Math.round((rgba[i]+rgba[i+1]+rgba[i+2])*.055);
+    rgba[i]=rgba[i+1]=rgba[i+2]=shade;
+   }
+  }
   textures[slot]=composePlayerTexture(textures[slot],layers);
  }
  return {model,textures,variant,playerBody:true as const};

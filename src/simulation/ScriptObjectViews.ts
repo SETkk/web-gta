@@ -1,3 +1,4 @@
+import type {AimCandidate} from '../input/aimAssist';
 import type {ResidentModel} from '../assets/residentModels';
 import type {ScriptModel} from '../engine/ScmModelRequests';
 import {inArea} from '../engine/areaCode';
@@ -288,6 +289,19 @@ export class ScriptObjectViews{
    const t=body.translation(),q=body.rotation();
    offset.set(shift[0],0,-shift[1]).applyQuaternion(rotation.set(q.x,q.y,q.z,q.w));
    candidates.push({position:{x:t.x,y:-t.z,z:t.y},point:{x:t.x+offset.x,y:-t.z-offset.z},upZ:1-2*(q.x*q.x+q.z*q.z)});
+  }
+ }
+ /** MAKE_OBJECT_TARGETTABLE opts a prop into touch lock-on. Use the live collision
+  * centre rather than its model origin, which can be at the base of a small prop. */
+ appendAimTargets(objects:readonly ScmObject[],targets:AimCandidate[]){
+  for(const object of objects){
+   if(!object.targetable||!object.visible||!object.usesCollision||object.broken||object.health<=0||
+      !inArea(object.areaCode,this.visibleArea?.()??0))continue;
+   const body=this.bodyOf(object.handle);
+   if(!body?.isEnabled()||!body.numColliders())continue;
+   const collider=body.collider(0),position=new Vector3();
+   if(collider.isEnabled()&&this.boundingSphere(object,position)!==undefined)
+    targets.push({handle:collider.handle,position});
   }
  }
  appendRoadBarriers(objects:readonly ScmObject[],candidates:RoadBarrier[]){

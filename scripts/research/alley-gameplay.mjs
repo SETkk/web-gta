@@ -636,7 +636,7 @@ try {
       const sample = await capture('mount-' + i, i === 4 || i === 11);
       if (mode === 'phone-repeat' && sample.riding && sample.help === 'HELP21') {
         await capture('advice', true);
-        await tapButton('Enter');
+        await tapButton('Exit');
         for (let j = 0; j < 10; j++) {
           await wait(250);
           await capture('after-advice-' + j, j === 4 || j === 9);
@@ -667,7 +667,7 @@ try {
       };
       await holdTouch('Gas', 1200);
       await holdTouch('H-brake', 1150);
-      await tapButton('Enter');
+      await tapButton('Exit');
       await wait(2200);
       await capture('exit', true);
     } else {

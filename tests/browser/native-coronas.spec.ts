@@ -27,7 +27,7 @@ test('street lamps light their coronas at night',async({page})=>{
  await page.waitForTimeout(1000);
  const first=(await state()).coronas.first;expect(first).not.toBeNull();
  // Rendered and read in one call: a read in a later animation frame can land after the buffer is presented and cleared.
- const [r,g,b]=await page.evaluate((ndc:[number,number])=>(window as any).__game.readPixel((ndc[0]+1)/2,(ndc[1]+1)/2) as number[],first);
+ const [r,,b]=await page.evaluate((ndc:[number,number])=>(window as any).__game.readPixel((ndc[0]+1)/2,(ndc[1]+1)/2) as number[],first);
  // An orange glow (249, 145, 34 at the night sprite brightness), added over the sky.
  expect(r).toBeGreaterThan(180);expect(r).toBeGreaterThan(b+60);
  await page.screenshot({path:'artifacts/native-coronas.png'});

@@ -18,7 +18,7 @@ import { stepMoveBlend, targetMoveBlend, blendToSpeed, playerTurnStep, NATIVE_BL
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PED_SOLVER_GROUPS } from './solverGroups';
 import { physicalCanBeDamaged, type PhysicalProofs } from '../combat/nativePhysicalProofs';
-import { angleDelta, clamp, damp, type Vec3 } from '../core/math';
+import { angleDelta, clamp, type Vec3 } from '../core/math';
 import { CLIMB, NativeClimbTask, initialClimbHeight, testForClimb, type ClimbClip, type ClimbEntity, type ClimbWorld, type ClimbPedState } from '../ped/nativeClimb';
 
 const SPAWN = {x:0,y:0,z:0};
@@ -44,8 +44,8 @@ const NATIVE_GRAVITY = 0.008;
 export const NATIVE_PLAYER_DAMAGE_MULT = Math.fround(0.33);
 
 export interface Controls { x: number; y: number; sprint: boolean; walk?: boolean; jump: boolean;
-  /** A script owns the pad during a shop or other minigame interaction. */
-  interactionPedBodies?: ReadonlySet<number>;
+  /** Pedestrian bodies for stationary ground checks and stepping over fallen pedestrians. */
+  pedBodies?: ReadonlySet<number>;
   forceClimb?: boolean;
   /** Preserve the pad independently of an animation's selected move state. */
   sprintInput?:boolean;sprintJustPressed?:boolean;
@@ -346,13 +346,13 @@ export class Simulation {
   }
   /** Fixed scenery uses the spatial index; teleported actors require current shape poses. */
   private shapeBlocked(position: Vec3, rotation: RAPIER.Rotation, shape: RAPIER.Shape, excluded: RAPIER.RigidBody) {
-    if (this.world.intersectionWithShape(position, rotation, shape, RAPIER.QueryFilterFlags.ONLY_FIXED,
+    if (this.world.intersectionWithShape(position, rotation, shape, RAPIER.QueryFilterFlags.ONLY_FIXED | RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
       undefined, this.playerCollider, excluded)) return true;
     for (const body of this.world.movableBodies) {
       if (!body.isEnabled() || body.handle === excluded.handle) continue;
       for (let i = 0; i < body.numColliders(); i++) {
         const collider = body.collider(i);
-        if (collider.isEnabled() && collider.handle !== this.playerCollider.handle &&
+        if (collider.isEnabled() && !collider.isSensor() && collider.handle !== this.playerCollider.handle &&
           collider.intersectsShape(shape, position, rotation)) return true;
       }
     }
@@ -773,13 +773,16 @@ export class Simulation {
     if (wasGrounded) { const carry = this.carrySpeed(); if (carry) { requested.x += carry.x * dt; requested.z += carry.z * dt; carryY = Math.max(0, carry.y) * dt; } }
     this.releaseExitIgnored();
     const ignoredBody = this.exitIgnored?.body.handle;
-    // Rapier can transfer a walking capsule's velocity to a stationary one during the gravity sweep.
-    // Keep the walker blocked by the player, but don't let it carry the player out of a scripted interaction.
-    const walkers = wasGrounded && requested.x === 0 && requested.z === 0 && !launched ? controls.interactionPedBodies : undefined;
-    const pushing = this.pushingBodies;
-    const filter = walkers?.size || pushing.size || ignoredBody !== undefined ? (collider: RAPIER.Collider) => {
+    // A stationary gravity sweep can pick up another walker's velocity. During movement
+    // retain standing capsules, but step over the low ball used by setFallenCollider.
+    // Keep that collider enabled for weapon, vehicle and other world queries.
+    const stationary = wasGrounded && requested.x === 0 && requested.z === 0 && !launched;
+    const pedestrians = controls.pedBodies, pushing = this.pushingBodies;
+    const filter = pedestrians?.size || pushing.size || ignoredBody !== undefined ? (collider: RAPIER.Collider) => {
       const parent = collider.parent();
-      return !parent || !pushing.has(parent.handle) && parent.handle !== ignoredBody && !walkers?.has(parent.handle);
+      if (!parent) return true;
+      if (pushing.has(parent.handle) || parent.handle === ignoredBody) return false;
+      return !pedestrians?.has(parent.handle) || (!stationary && collider.shape.type !== RAPIER.ShapeType.Ball);
     } : undefined;
     const resolved = characterMovement(this.character, this.playerCollider, { x: requested.x, y: this.player.verticalSpeed * dt + carryY, z: requested.z }, filter);
     pushing.clear();

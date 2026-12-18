@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {readWeaponData} from '../src/weapons/weaponData';
 import {expect,test,vi} from 'vitest';
 import {WeaponSystem} from '../src/weapons/WeaponSystem';
 import {WantedSystem,CRIME} from '../src/simulation/WantedSystem';
@@ -35,4 +37,21 @@ test.each(['fire','npc bullet'])('%s deaths retain the script type and gang in t
  if(kind==='fire')(WorldPedestrians.prototype as any).burn.call(host,p,10,false);
  else WorldPedestrians.prototype.bulletHit.call(host,12,10,22,{x:0,z:1},{x:0,y:1,z:0} as any);
  expect(p.health).toBe(0);expect(onKill).toHaveBeenCalledExactlyOnceWith({id:8,pedType:'GANG2',officer:false,gang:1,recruit:false,byPlayer:false},p);
+});
+
+test.each([41,42])('area weapon %i attributes a hit to the person holding it',weapon=>{
+ const {weapons,crowd,crime}=fixture('CIVMALE');
+ weapons.inventory.installNative(readWeaponData(readFileSync('public/play/world/files/data/weapon.dat','utf8')));
+ const origin={x:1,y:2,z:3},target={...origin,x:2};
+ Object.assign(crowd,{targets:()=>[{handle:0,position:origin},{handle:12,position:origin}]});
+ const system=weapons as any;
+ // Sample right at emission. Collider zero is a valid NPC source.
+ weapons.pedAreaShot(weapon,origin,target,0);
+ system.updateAreaShots(0);
+ expect(crowd.damageCollider).toHaveBeenCalledWith(12,expect.any(Number),expect.anything(),'spray',{weapon,byPlayer:false});
+ expect(crime).not.toHaveBeenCalled();
+ system.addAreaShot(weapon,weapons.inventory.info(weapon),origin,target);
+ system.updateAreaShots(0);
+ expect(crowd.damageCollider).toHaveBeenLastCalledWith(0,expect.any(Number),expect.anything(),'spray',{weapon,byPlayer:true});
+ expect(crime).toHaveBeenCalledWith(CRIME.damagedPed,'ped:8',false,false);
 });

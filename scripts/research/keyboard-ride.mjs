@@ -5,10 +5,21 @@
 // --touch stages the trip to the house and uses touch for the chase.
 // --touch --full rides from the alley to the house on the original BMX too.
 // --touch --ryder continues on foot through the house to the next mission.
+// --through-ryder also completes the drive, both purchases and return to Grove Street.
+// --to-roof attempts all six tags, the roof and the drive home.
+// --through-drive-thru saves to empty Slot 2, continues from the house and follows the other car.
+// --through-range saves to Slot 3 and continues through the shooting lesson and drop-off.
+// --through-drive-by adds Slot 4, the four groups, respray and return.
+// --through-binco also visits the clothes store and purchases the black tank.
+// --through-hood attempts the street encounter, interior and return with Ryder.
+// --to-house-scene continues through the next call and the first two Cleaning the Hood scenes.
+// --retry-opening fails both first-scene downloads, checks the hold and taps Retry.
+// --save-reload walks to the disc, saves, reloads the page and chooses that slot before meeting Ryder.
 // --street-scripts records the first script and pedestrian owners in the saved observations.
 // --incidents records bicycle exits, damage to nearby and distant cars and changes to the wanted level.
 // --pass-traffic compares early steering around oncoming and stopped cars with the usual fixed route.
 // --crossings adds a brake check for moving cross traffic to --pass-traffic.
+// --wait-for-group=52 stops on the first chase bike for 52 game seconds before attempting to catch up.
 // --arrive-late brakes on the final straight until the marked rider stops inside the midpoint.
 // --regroup brakes for a trailing companion before leaving radar range on the trip home.
 // --stage-gap is a separate streaming check. Move only the player to
@@ -18,6 +29,16 @@
 // --stage-distant-hold uses the midpoint while the marked rider is still on the first street.
 // --stage-return-hold repeats the separation check on the way home.
 // --check-map adds a phone map pause during that hold and measures the rendered companion.
+import { driveThru } from './drive-thru-touch.mjs';
+import { toPursuit } from './og-loc-touch.mjs';
+import { lowrider } from './lowrider-touch.mjs';
+import { rescue } from './rescue-touch.mjs';
+import { driveBy } from './drive-by-touch.mjs';
+import { throughRange } from './range-touch.mjs';
+import { toHouse } from './hood-touch.mjs';
+import { toRoof } from './tags-touch.mjs';
+import { throughRyder } from './ryder-touch.mjs';
+import { storyWatch } from './story-watch.mjs';
 import { startNewGame } from './start-game.mjs';
 import { touchRideInput } from './touch-ride-input.mjs';
 import { followToRyder } from './house-handoff.mjs';
@@ -30,8 +51,29 @@ const mobile = process.argv.includes('--touch');
 const compact = mobile && process.argv.includes('--compact');
 const full = process.argv.includes('--full');
 const watch = process.argv.includes('--watch');
-const ryder = process.argv.includes('--ryder');
+const playback = watch ? storyWatch() : undefined;
+const reachPursuit = process.argv.includes('--to-pursuit');
+const finishLowrider = reachPursuit || process.argv.includes('--through-lowrider');
+const finishRescue = finishLowrider || process.argv.includes('--through-rescue');
+const finishDriveBy = finishRescue || process.argv.includes('--through-drive-by');
+const finishBinco = finishDriveBy || process.argv.includes('--through-binco');
+const finishRange = finishBinco || process.argv.includes('--through-range');
+const finishDrive = finishRange || process.argv.includes('--through-drive-thru');
+const finishHood = finishDrive || process.argv.includes('--through-hood');
+const visitHouse = finishHood || process.argv.includes('--to-house-scene');
+const reachRoof = visitHouse || process.argv.includes('--to-roof');
+const completeRyder = reachRoof || process.argv.includes('--through-ryder');
+if (completeRyder && !(watch && mobile && full)) throw Error('Use --through-ryder with --touch --full --watch');
+const ryder = completeRyder || process.argv.includes('--ryder');
+const retryOpening = process.argv.includes('--retry-opening');
+if (retryOpening && !(watch && mobile && full)) throw Error('Use --retry-opening with --touch --full --watch');
+const saveReload = process.argv.includes('--save-reload');
+if (saveReload && !(watch && mobile && full && ryder)) throw Error('Use --save-reload with --touch --full --watch --ryder');
 const follow = process.argv.includes('--follow');
+const delayOption = process.argv.find(arg => arg.startsWith('--wait-for-group='));
+const waitForGroup = !!delayOption || process.argv.includes('--wait-for-group');
+const groupDelay = delayOption ? Number(delayOption.split('=')[1]) : 110;
+if (!Number.isFinite(groupDelay) || groupDelay <= 0) throw Error('Expected a positive delay in game seconds');
 const arriveLate = process.argv.includes('--arrive-late');
 const regroup = process.argv.includes('--regroup');
 const crossings = process.argv.includes('--crossings');
@@ -42,6 +84,7 @@ const distantHold = process.argv.includes('--stage-distant-hold');
 const overtake = process.argv.includes('--stage-overtake');
 if (overtake && (!mobile || returnHold || distantHold)) throw Error('Use --stage-overtake with --touch on the first straight');
 const stageHold = overtake || returnHold || distantHold || process.argv.includes('--stage-hold');
+if (waitForGroup && (!full || !watch || !mobile || stageGap || stageHold)) throw Error('Use --wait-for-group with --touch --full --watch and no staging');
 const checkMap = process.argv.includes('--check-map');
 if (checkMap && !(mobile && stageHold)) throw Error('Use --check-map with --touch --stage-hold');
 if (stageHold && stageGap) throw Error('Choose one distance check');
@@ -239,9 +282,12 @@ function observe(keepDamage = false) {
   const station = document.querySelector('.radio-name');
   const mounting = g.bikeMount();
   const cameraBike = b ?? (mounting.phase === 'mount' ? mounting.bike : undefined);
+  const state = g.state(), scene = g.cutscene();
   const row = {
     ms: g.gameTimeMs(),
     ip: t && t.ip - t.base,
+    sceneSkipped: cs.wasSkipped, cast: scene?.cast.length, loadProblem: scene?.error,
+    track: r.game.cutsceneTrack.trackId, audio: state.audio.trackPlaying,
     scene: cs.running && cs.time > 0 ? cs.name : null,
     sceneTime: cs.time,
     control: m.playerControl,
@@ -250,11 +296,11 @@ function observe(keepDamage = false) {
     health: g.sim.player.health,
     damage: keepDamage ? undefined : window.rideDamage?.splice(0),
     player: w.pedPosition(1),
-    yaw: g.state().camera.yaw,
+    yaw: state.camera.yaw,
     mountPhase: mounting.phase,
     viewErrorDeg: cameraBike && Math.acos(Math.cos(g.render().viewYaw - cameraBike.heading() + Math.PI)) * 180 / Math.PI,
     station: station && !station.hidden ? station.textContent : undefined,
-    wanted: g.state().wanted.level,
+    wanted: state.wanted.level,
     crimes: g.police()?.law.native.crimes.filter(Boolean),
     help: r.game.help.message,
     subtitle: r.game.showSubtitles,
@@ -264,7 +310,7 @@ function observe(keepDamage = false) {
     vehicle: w.pedVehicle(1),
     mount: !!(g.bikeMount().active || g.bikeApproach()),
     down: g.sim.knockdown,
-    faults: g.state().subsystemFaults,
+    faults: state.subsystemFaults,
     abandoned: m.gaveUp,
     skipped: [...m.skipped.values()],
   };
@@ -435,7 +481,23 @@ let route = outbound,
   previous = '';
 try {
   await page.goto('http://127.0.0.1:' + Number(process.argv[2] ?? 5331) + (mobile ? '/?touch=1' : '/'));
+  let attempts = 0;
+  if (retryOpening)
+    await page.route('**/play/cuts/prolog1.csb', route =>
+      ++attempts <= 2 ? route.fulfill({ status: 503, body: '' }) : route.continue(),
+    );
   await startNewGame(page, mobile);
+  if (retryOpening) {
+    const dialog = page.getByRole('dialog', { name: 'Story paused' });
+    await dialog.waitFor({ timeout: 90000 });
+    await page.screenshot({ path: dir + '/recovery.jpg' });
+    const clock = () => page.evaluate(() => window.__game.gameTimeMs());
+    const held = await clock();
+    await page.waitForTimeout(1500);
+    if (held !== (await clock()) || attempts !== 2) throw Error('Failed to hold the opening scene');
+    await dialog.getByRole('button', { name: 'Retry' }).tap();
+    await dialog.waitFor({ state: 'hidden' });
+  }
   if (watch) {
     const log = dir + '/prologue.jsonl';
     writeFileSync(log, '');
@@ -446,10 +508,12 @@ try {
       const row = await page.evaluate(() => {
         const g = window.__game, m = g?.missionForProfiling();
         if (!m) return;
-        const r = m.runtime, scene = r.game.cutscene;
+        const r = m.runtime, scene = r.game.cutscene, cast = g.cutscene(), state = g.state();
         const thread = r.active.find(({thread}) => thread.name === 'INTRO')?.thread;
         return {
           ms: g.gameTimeMs(), ip: thread?.ip, scene: scene.running ? scene.name : null,
+          sceneSkipped: scene.wasSkipped, cast: cast?.cast.length, loadProblem: cast?.error,
+          track: r.game.cutsceneTrack.trackId, audio: state.audio.trackPlaying,
           sceneTime: scene.time, control: m.playerControl, ready: r.game.displayAreaName &&
             g.sim.money === 350 && !!m.vehicles.entity(r.globals.getInt32(240, true))?.body.isEnabled(),
           stage: r.globals.getInt32(448 * 4, true), passes: r.game.stats.get(147),
@@ -458,6 +522,7 @@ try {
       });
       if (row) {
         appendFileSync(log, JSON.stringify(row) + '\n');
+        playback.record(row);
         if (row.scene !== last) {
           console.log('Prologue', row.ms, row.scene, row.ip, row.stage, row.passes);
           last = row.scene;
@@ -466,6 +531,8 @@ try {
       }
       await page.waitForTimeout(200);
     }
+    playback.verify(2);
+    if (retryOpening && attempts !== 3) throw Error('Expected exactly one manual retry');
   } else if (phone) {
     await page.waitForFunction(
       () => window.__game?.missionForProfiling()?.runtime.game.cutscene.running,
@@ -637,11 +704,13 @@ try {
     clearInterval(progress);
   }
   console.log('House');
-  const deadline = Date.now() + (watch ? 900000 : 480000);
+  const deadline = Date.now() + (watch ? 1800000 : 480000) + (waitForGroup ? groupDelay * 1000 : 0);
   let brakingAt, stoppedAt, arrivedLate = false;
+  let mountedAt, regroupPrompt = false;
   let stagedAt, awayAt, heldAt, heldPosition, returnedAt, waitingAt;
   for (;;) {
     const s = await page.evaluate(observe);
+    playback?.record(s);
     const companion = returnHold ? s.convoy?.[1] : s.rider;
     if (stageHold && s.ip === (returnHold ? 11567 : 7319) && s.ride && companion?.inRange &&
         !awayAt && companion.position.x > (returnHold ? 1690 : 1050)) {
@@ -746,11 +815,54 @@ try {
       logged = s.ms;
     }
     if (s.control && s.passes === 1 && s.stage === 1 && s.ip == null) {
+      playback?.verify(4);
       console.log('PASS');
-      if (ryder) await followToRyder(page,phone,dir);
+      if (ryder) await followToRyder(page, phone, dir, { saveReload });
+      if (completeRyder) await throughRyder(page, phone, dir);
+      if (reachRoof) await toRoof(page, phone, dir);
+      if (visitHouse) await toHouse(page, phone, dir, finishHood);
+      if (finishDrive) await driveThru(page, phone, dir);
+      if (finishRange) await throughRange(page, phone, dir, finishBinco);
+      if (finishDriveBy) await driveBy(page, phone, dir);
+      if (finishRescue) await rescue(page, phone, dir);
+      if (finishLowrider) await lowrider(page, phone, dir);
+      if (reachPursuit) await toPursuit(page, phone, dir);
       break;
     }
+    if (s.health <= 0 && full && watch) {
+      // The loss still fails this pass. Keep the game running long enough to see the
+      // actual cleanup and hospital tutorial, even when the mission thread exits first.
+      await drive([]);
+      await page.screenshot({path:dir+'/loss.jpg'});
+      const limit = Date.now() + 120000;
+      let lastHelp;
+      while (Date.now()<limit) {
+        const recovery=await page.evaluate(observe);
+        appendFileSync(dir+'/trace.jsonl', JSON.stringify({...recovery, recovery:true})+'\n');
+        if (lastHelp!==recovery.help) {
+          lastHelp=recovery.help;
+          await page.screenshot({path:dir+'/loss-'+recovery.ms+'.jpg'});
+        }
+        if (recovery.passes!==s.passes || recovery.stage!==s.stage) throw Error('Award on failure');
+        if (recovery.health>0 && recovery.control && recovery.ip==null && !recovery.scene &&
+            await page.evaluate(()=>{const g=window.__game;return !g.state().fadeAlpha && g.sim.player.grounded && !g.missionForProfiling().runtime.playerOnAMission();})) {
+          console.log('Recovered after loss',recovery.ms,recovery.player,recovery.health);
+          break;
+        }
+        await page.waitForTimeout(180);
+      }
+    }
     if (s.health <= 0 || s.ip == null || Date.now() > deadline) throw Error('Mission unfinished');
+    if (waitForGroup && mountedAt===undefined && s.control && s.ip===7319 && s.ride) mountedAt=s.ms;
+    if (mountedAt!==undefined && s.ms-mountedAt<groupDelay*1000) {
+      await drive(s.ride?.speed>.3?['Space']:[],!!s.ride);
+      if (!regroupPrompt && s.prompt.startsWith('Meet ')) {
+        regroupPrompt=true;
+        await page.screenshot({path:dir+'/wait-for-group.jpg'});
+      }
+      await page.waitForTimeout(120);
+      continue;
+    }
     const keys = [];
     let returning = false;
     const riding = s.control && !s.scene && s.ride && (s.ip === 7319 || s.ip === 11567);
@@ -939,6 +1051,7 @@ try {
     }
     await page.waitForTimeout(90);
   }
+  if (waitForGroup && !regroupPrompt) throw Error('Missing regroup prompt during delayed start');
   if (arriveLate && !arrivedLate) throw Error('Did not exercise delayed arrival');
   if (stageHold && !returnedAt) throw Error('Distance check never exercised a hold');
   if (errors.length) throw Error(errors.join('\n'));

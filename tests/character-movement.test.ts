@@ -228,10 +228,10 @@ test('a walker cannot carry a stationary player away from a scripted counter', (
   const walker = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(.65,.92,0));
   sim.world.createCollider(RAPIER.ColliderDesc.capsule(.6,.3).setSolverGroups(PED_SOLVER_GROUPS),walker);
   const start = sim.player.position.x;
-  const interactionPedBodies = new Set([walker.handle]);
+  const pedBodies = new Set([walker.handle]);
   for (let i = 1; i <= 30; i++) {
     walker.setNextKinematicTranslation({x:.65-i/60,y:.92,z:0});
-    sim.step(1/60,{...controls,interactionPedBodies});
+    sim.step(1/60,{...controls,pedBodies});
   }
   expect(sim.player.position.x).toBeCloseTo(start,4);
   expect(sim.player.grounded).toBe(true);
@@ -241,9 +241,9 @@ test('a scripted walk still collides with the person ahead during an interaction
   setup('box'); advance(10,0,0);
   const walker = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(1,.92,0));
   sim.world.createCollider(RAPIER.ColliderDesc.capsule(.6,.3).setSolverGroups(PED_SOLVER_GROUPS),walker);
-  const interactionPedBodies = new Set([walker.handle]);
+  const pedBodies = new Set([walker.handle]);
   for (let i = 0; i < 30; i++) {
-    sim.step(1/60,{...controls,interactionPedBodies,animationMotion:{x:2/60,z:0}});
+    sim.step(1/60,{...controls,pedBodies,animationMotion:{x:2/60,z:0}});
   }
   expect(sim.player.position.x).toBeGreaterThan(.25);
   expect(sim.player.position.x).toBeLessThan(.42);
@@ -371,4 +371,36 @@ test('placement clearance follows a ramp normal and respects crouching, ignored 
  expect(shift()!.y).toBeCloseTo(2+.35+.325/normalY,4);
  sim.placePlayerFeet(0,1.85,0);
  expect(shift()).toBeUndefined();
+});
+
+test('a stationary spray stance resists a closing pedestrian but still accepts a hit impulse', () => {
+  setup('box'); advance(10,0,0);
+  const walker = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(.65,.92,0));
+  sim.world.createCollider(RAPIER.ColliderDesc.capsule(.6,.3).setSolverGroups(PED_SOLVER_GROUPS),walker);
+  const stance = {...controls,pedBodies:new Set([walker.handle]),animationMotion:{x:0,z:0}};
+  const start = sim.player.position.x;
+  for (let i=1;i<=20;i++) {
+    walker.setNextKinematicTranslation({x:.65-i/60,y:.92,z:0});
+    sim.step(1/60,stance);
+  }
+  expect(sim.player.position.x).toBeCloseTo(start,4);
+  walker.setEnabled(false);
+  sim.collisionPush={x:-2,z:0};
+  sim.step(1/60,stance);
+  expect(sim.player.position.x).toBeLessThan(start-.02);
+});
+
+test('a fallen pedestrian cannot trap the player against a doorway wall', () => {
+  setup('box'); advance(10,0,0);
+  // Separation measured at the interior exit after the street mission fight.
+  const body = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(.072,.3,-.618));
+  const fallen = sim.world.createCollider(RAPIER.ColliderDesc.capsule(.6,.3).setSolverGroups(PED_SOLVER_GROUPS),body);
+  fallen.setShape(new RAPIER.Ball(.3));
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(.1,2,3).setTranslation(-.425,1,0));
+  sim.world.step();
+  const pedBodies = new Set([body.handle]);
+  for (let i=0;i<45;i++) sim.step(1/60,{...controls,pedBodies,animationMotion:{x:0,z:-2/60}});
+  expect(sim.player.position.z).toBeLessThan(-1.4);
+  expect(sim.player.grounded).toBe(true);
+  expect(fallen.isEnabled()).toBe(true);
 });

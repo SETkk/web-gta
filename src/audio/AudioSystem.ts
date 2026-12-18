@@ -165,6 +165,7 @@ export class AudioSystem {
   private tracksPlayed=0;
   /** The latest load: one superseded while it downloaded is not kept. */
   private trackRequest=0;
+  private failedTrack?:number;
   useStreamTracks(base:string){
     this.streams=new StreamTracks(base,mp3=>{
       if(!this.context)this.prepare();
@@ -177,8 +178,12 @@ export class AudioSystem {
   readonly beatTracks:BeatTrackStream={
     load:async id=>{
       this.stopTrack();this.trackLoaded=undefined;const request=++this.trackRequest;
-      const loaded=await this.streams?.loadBeatTrack(id);
-      if(!loaded||request!==this.trackRequest||this.disposed)return undefined;
+      // On a retry, bypass both the catalog and file caches. A successful
+      // response can still describe an older release or contain bad bytes.
+      const loaded=await this.streams?.loadBeatTrack(id,this.failedTrack===id);
+      if(request!==this.trackRequest||this.disposed)return undefined;
+      this.failedTrack=loaded?.buffer?undefined:id;
+      if(!loaded)return undefined;
       if(loaded.buffer){
         this.trackLoaded={buffer:loaded.buffer,beats:loaded.beats};
         return {beats:loaded.beats,lengthMs:loaded.buffer.duration*1000};

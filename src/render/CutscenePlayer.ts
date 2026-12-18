@@ -14,8 +14,8 @@ import { FlyByCamera } from '../engine/nativeFlyByCamera';
 import { fxMatFromVec } from '../simulation/fx/nativeFxEffects';
 import type { FxMatrix } from '../simulation/fx/NativeFx';
 /* CCutsceneMgr (gta-reversed CutsceneMgr.cpp, reversed): a cutscene's data, cast and camera for the browser. The
- * published cutscenes (public/play/cuts/manifest.json) play; any other one is left to end as it starts, as the
- * browser has no data for it. The load reads the .cut, the .dat and the clips, and makes the cast: CJ in his clothes
+ * published cutscenes (public/play/cuts/manifest.json) play after the scene, cast and track are ready.
+ * The load reads the .cut, the .dat and the clips, and makes the cast: CJ in his clothes
  * for csplay (CClothes::RebuildCutscenePlayer) and the model of the name from MODELS\CUTSCENE.IMG for every other one.
  * The start sets the camera on its spline (StartCutscene) and, the next frame, puts the cast at the offset with their
  * clips running (SetupCutsceneToStart); each frame the timer moves the clips and the text on (Update_overlay). */
@@ -43,6 +43,13 @@ function nativeMatrix(object: Object3D, out: FxMatrix = new Float64Array(12)) {
 /** Update_overlay's fade: the camera fades out over the last second (g_bCutSceneFinishing). */
 const FINISH_FADE_MS = 1000;
 export type CutsceneState = 'none' | 'loading' | 'loaded' | 'failed';
+
+// These props were exported with different names in the clip and model.
+// Apply aliases only to the named prop, after trying the literal frame.
+export const cutsceneFrameAliases = new Map([
+ ['csrope', new Map([['dummyroot', 'dummyref'], ['rope01', 'newrope01'], ['rope02', 'newrope02']])],
+ ['chick_playa', new Map([['chick_playa.ifa', 'chick_playa']])],
+]);
 
 export class CutscenePlayer {
  private published?: Record<string, Published>;
@@ -83,12 +90,38 @@ export class CutscenePlayer {
  private load?: AbortController;
  private cache?: ModelReadCache;
  error?: string;
+ /** A failed transfer is not permission to advance a story script. Leave the
+  * owner in LOAD until the player explicitly retries or accepts the loss. */
+ decision?: 'scene' | 'cast' | 'audio';
+ get scriptState() { return this.decision ? 'loading' : this.state; }
+ retry() {
+  if (!this.decision || !this.name) return false;
+  if (this.decision === 'cast') this.cache = undefined;
+  // A previously fetched catalog can predate the requested scene.
+  if (this.published && !Object.hasOwn(this.published, this.name)) {
+   this.published = undefined;
+   this.manifest = undefined;
+  }
+  return this.begin(this.name, true);
+ }
+ continueAfterFailure() {
+  if (!this.decision) return;
+  // The ready parts of an incomplete scene can still play. A failed
+  // bundle instead releases the mission host's existing fallback.
+  this.decision = undefined;
+ }
+ audioUnavailable() {
+  if (this.state !== 'loaded' || this.track < 0) return;
+  this.error = 'The scene audio could not be loaded.';
+  this.track = -1;
+  this.decision = 'audio';
+ }
  constructor(private readonly scene: Scene, private readonly base: string, private readonly playBase: string,
   private readonly playerBody: () => Promise<CutsceneCastSource | undefined>) {
   void this.loadManifest().catch(() => {});
  }
- private loadManifest() {
-  return this.manifest ??= this.download('manifest.json', this.manifestController.signal)
+ private loadManifest(fresh = false) {
+  return this.manifest ??= this.download('manifest.json', this.manifestController.signal, fresh)
    .then(bytes => {
     const { cutscenes } = JSON.parse(new TextDecoder().decode(bytes)) as { cutscenes: Record<string, Published> };
     if (!cutscenes || typeof cutscenes !== 'object') throw new Error('Invalid cutscene manifest.');
@@ -98,36 +131,34 @@ export class CutscenePlayer {
  }
  /** Whether the cutscene is one the browser has: answered once the manifest is in, no before. */
  publishes(name: string) { return !!this.published?.[name.toLowerCase()]; }
- /** CCutsceneMgr::LoadCutsceneData for a published cutscene; `false` for one the browser cannot play. */
- begin(name: string) {
+ /** Keep the mission waiting even if the cached catalog lacks this scene. */
+ begin(name: string, fresh = false) {
   const key = name.toLowerCase();
   this.clear();
   this.error = undefined;
-  if (this.published && !Object.hasOwn(this.published, key)) return false;
   this.name = key; this.state = 'loading'; this.skipped = false;
   const { signal } = this.load = new AbortController();
   void (async () => {
-   const published = this.published ?? await this.loadManifest();
+   const published = this.published ?? await this.loadManifest(fresh);
    signal.throwIfAborted();
    if (!Object.hasOwn(published, key)) throw new Error(`Cutscene ${key} is unavailable.`);
    const entry = published[key];
    this.track = entry.track ?? -1;
    if (this.track >= 0) this.onTrack?.(this.track);
-   await this.read(entry, signal);
+   await this.read(entry, signal, fresh);
    if (!signal.aborted) this.state = 'loaded';
   })().catch(error => { if (!signal.aborted) this.fail(error); });
   return true;
  }
- private async download(file: string, signal: AbortSignal) {
+ private async download(file: string, signal: AbortSignal, fresh = false) {
   const url = new URL(`cuts/${file}`, this.playBase);
   const guard = stallGuard(signal);
   try {
-   // A failed file lets the script finish this scene immediately. Give a
-   // transient read failure one more GET under the same inactivity guard.
+   // Give a transient failure one more GET before asking the player.
    for (let attempt = 0; ; attempt++) {
     guard.signal.throwIfAborted();
     try {
-     const response = await fetch(url, { signal: guard.signal, cache: attempt ? 'reload' : 'default' });
+     const response = await fetch(url, { signal: guard.signal, cache: fresh || attempt ? 'reload' : 'default' });
      if (!response.ok) {
       void response.body?.cancel().catch(() => {});
       if (!attempt && [408, 500, 502, 503, 504].includes(response.status) && !response.headers.has('Retry-After')) continue;
@@ -145,8 +176,8 @@ export class CutscenePlayer {
    throw error;
   } finally { guard.done(); }
  }
- private async read(entry: Published, signal: AbortSignal) {
-  let bytes = await this.download(entry.bundle.file, signal);
+ private async read(entry: Published, signal: AbortSignal, fresh: boolean) {
+  let bytes = await this.download(entry.bundle.file, signal, fresh);
   // The bundle is gzipped on disk; a server that decodes it on the way leaves it as it is.
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
   signal.throwIfAborted();
@@ -165,6 +196,10 @@ export class CutscenePlayer {
    })));
   if (signal.aborted) { for (const built of slots) built?.dispose(); return; }
   this.cast = slots.filter((built): built is CastMember => !!built);
+  if (this.cast.length !== slots.length) {
+   this.error ??= 'A cast member is unavailable.';
+   this.decision = 'cast';
+  }
   // The effects, each on its object's bone (a skinned clump: the part is a bone tag) or frame (by name), or none.
   for (const effect of definition.effects) {
    const owner = effect.object > 0 ? slots[effect.object - 1] : undefined;
@@ -191,13 +226,20 @@ export class CutscenePlayer {
   const clip = clips.animations.find(a => a.name.toLowerCase() === anim);
   // A clip's tracks for frames the model has not (csplay's face on the 32-bone body) are left alone, as
   // RpAnimBlendClumpInit finds no node for them.
-  const binding = clip ? bindAnimation(asset.model, built.root, withoutForeignTracks(asset.model, clip)) : undefined;
+  let binding: ReturnType<typeof bindAnimation>;
+  try {
+   if (!clip) throw new Error(`Missing cast animation ${anim}.`);
+   binding = bindAnimation(asset.model, built.root, withoutForeignTracks(asset.model, clip, cutsceneFrameAliases.get(name)));
+  } catch (error) {
+   built.dispose();
+   throw error;
+  }
   const byIndex = new Map<number, Object3D>();
   built.root.traverse(object => { const index = object.userData.nativeFrame; if (Number.isInteger(index)) byIndex.set(index, object); });
   const frames = asset.model.frames;
   return {
    model: name, frames: frames.length, group, dispose: () => { group.removeFromParent(); built.dispose(); },
-   sample: binding ? seconds => { binding.sample(seconds, false); } : undefined,
+   sample: seconds => { binding.sample(seconds, false); },
    skinned: asset.model.geometries.some(g => !!g.skin),
    bone: tag => { const i = frames.findIndex(f => f.hanim?.id === tag); return i < 0 ? undefined : byIndex.get(i); },
    frame: frame => { const key = frame.trim().toLowerCase(), i = frames.findIndex(f => f.name.trim().toLowerCase() === key); return i < 0 ? undefined : byIndex.get(i); },
@@ -205,7 +247,7 @@ export class CutscenePlayer {
  }
  /** CCutsceneMgr::StartCutscene: the camera takes the spline from the offset; the cast goes in on the next update. */
  start() {
-  if (this.state !== 'loaded' || !this.definition || !this.paths) return false;
+  if (this.scriptState !== 'loaded' || !this.definition || !this.paths) return false;
   this.camera = new FlyByCamera(this.paths, this.definition.offset);
   this.starting = true;
   return true;
@@ -264,7 +306,7 @@ export class CutscenePlayer {
  }
  fail(error: unknown) {
   this.load?.abort();
-  this.error = String(error); this.state = 'failed';
+  this.error = String(error); this.state = 'failed'; this.decision = 'scene';
   this.running = false; this.starting = false; this.camera = undefined;
   this.disposeCast();
  }
@@ -272,7 +314,7 @@ export class CutscenePlayer {
  clear() {
   this.load?.abort();
   this.load = undefined; this.disposeCast();
-  this.state = 'none'; this.name = undefined; this.definition = undefined; this.paths = undefined; this.camera = undefined;
+  this.decision = undefined; this.state = 'none'; this.name = undefined; this.definition = undefined; this.paths = undefined; this.camera = undefined;
   this.running = false; this.starting = false; this.timerSeconds = 0; this.textIndex = 0; this.finishing = false; this.track = -1;
  }
  /** Each cast member's model and its frame count, for the dev hook. */

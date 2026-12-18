@@ -25,6 +25,8 @@ test('traffic models cycle the fixed trio without zones or catalog',()=>{
     expect([fleet.trafficModel(),fleet.trafficModel(),fleet.trafficModel(),fleet.trafficModel()]).toEqual([492,404,551,492]);
     expect(fleet.pedLimits()).toBeUndefined();
     expect(fleet.trafficDrivers()).toBeUndefined();
+    fleet.carDensity=()=>0;
+    expect(fleet.trafficDrivers()).toBe(0);
   }finally{fleet.dispose();sim.dispose();}
 });
 

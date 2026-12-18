@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs';
 import {expect,test} from '@playwright/test';
 
 test.use({viewport:{width:667,height:375},hasTouch:true,isMobile:true});
@@ -52,8 +53,11 @@ test('the installed street redraws without a tap and the first gesture plays one
  }
  await page.locator('#campaign-back').tap();
  await expect.poll(async()=>(await audio()).context).toBe('suspended');
+ const options=page.locator('#title-options');
+ if(await options.isVisible())await options.tap();
  await page.locator('#audio').tap();
  await page.locator('#audio-muted').check();
+ if(await page.locator('#title-back').isVisible())await page.locator('#title-back').tap();
  await start.tap();
  await expect(page.locator('#campaign-new')).toBeEnabled();
  expect(tunes).toHaveLength(1);
@@ -110,4 +114,83 @@ test('a movie can play past the startup deadline but a later stall releases the 
   await expect(page.locator('body')).toHaveAttribute('data-finished','yes',{timeout:1500});
   await expect(page.locator('.title-intro')).toHaveCount(0);
  }finally{release();}
+});
+
+test('title arrows skip empty slots and Escape backs out of settings and campaign pages',async({page})=>{
+ await page.goto('/?campaign&touch=1');
+ const start=page.getByRole('button',{name:'Start Game',exact:true}),controls=page.locator('#controls');
+ await expect(start).toBeEnabled({timeout:30000});
+ await start.focus();
+ const options=page.locator('#title-options'), mobile=await options.isVisible();
+ await page.keyboard.press(mobile?'ArrowRight':'ArrowDown');
+ if(mobile){
+  await expect(options).toBeFocused();
+  await page.keyboard.press('Enter');
+ }
+ await expect(controls).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(page.locator('.controls-panel')).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.locator('.controls-panel')).toBeHidden();
+ await expect(controls).toBeFocused();
+ if(mobile){
+  await page.keyboard.press('Escape');
+  await expect(options).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(start).toBeFocused();
+ }
+ await start.tap();
+ await expect(start).toBeHidden();
+ await expect(page.locator('#campaign-new')).toBeFocused();
+ await page.keyboard.press('ArrowDown');
+ await expect(page.locator('#campaign-back')).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(start).toBeFocused();
+});
+
+test.describe('local Android title artwork',()=>{
+ test.skip(!existsSync('public/play/menu/main4.png'),'Optional local menu textures');
+ test('the original cover and all nine portraits decode and the cover persists across Back',async({page})=>{
+  await page.goto('/?campaign&touch=1');
+  const menu=page.locator('#game-menu'),start=page.getByRole('button',{name:'Start Game',exact:true});
+  await expect(start).toBeEnabled({timeout:30000});
+  const texture=async(name:string)=>menu.evaluate(async(el,name)=>{
+   const image=new Image();
+   image.src=el.style.getPropertyValue(name).split('"')[1];
+   await image.decode();
+   return [image.naturalWidth,image.naturalHeight,image.src];
+  },name);
+  const cover=await texture('--cover');
+  expect(cover.slice(0,2)).toEqual([1024,576]);
+  const portraits=new Set();
+  for(let i=0;i<9;i++){
+   await start.tap();
+   const profile=await texture('--portrait');
+   expect(profile.slice(0,2)).toEqual([320,720]);
+   portraits.add(profile[2]);
+   await page.locator('#campaign-back').tap();
+  }
+  expect(portraits.size).toBe(9);
+  expect(await texture('--cover')).toEqual(cover);
+ });
+ for(const count of [1,2])test('Resume with '+count+' occupied slots',async({page})=>{
+  test.setTimeout(90000);
+  await page.addInitScript(count=>{
+   const save=JSON.stringify({version:1,revision:4,money:1234,savedLocation:{x:2510,y:-1680,z:13.2,heading:1,timeMinutes:600}});
+   localStorage.setItem('web-gta.progress.v1.slot4',save);
+   if(count===2)localStorage.setItem('web-gta.progress.v1',save);
+  },count);
+  await page.goto('/?campaign&touch=1');
+  await page.getByRole('button',{name:'Resume',exact:true}).tap();
+  if(count===2){
+   await expect(page.getByRole('dialog',{name:'Load Game'})).toBeVisible();
+   await expect(page.getByRole('button',{name:'Slot 4 Saved game'})).toBeEnabled();
+  }else{
+   await page.waitForFunction(()=>{
+    const g=(window as any).__game;
+    return g?.state().money===1234&&g.state().player.grounded&&!g.state().paused&&g.missionForProfiling()?.playerControl;
+   },undefined,{timeout:60000});
+   await expect(page.locator('#title-resume')).toBeHidden();
+  }
+ });
 });

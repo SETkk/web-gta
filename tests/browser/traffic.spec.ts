@@ -396,3 +396,35 @@ test('traffic cars render on the streamed native roadway',async({page})=>{
  await page.locator('#traffic-native-road').screenshot({path:'artifacts/traffic-native-road.png'});
  await page.evaluate(()=>(window as any).__disposeTrafficPreview());
 });
+
+test('traffic rechecks the mission budget and pedestrian clearance when a model arrives',async({page})=>{
+ await page.goto('/models.html');
+ const result=await page.evaluate(async()=>{
+  const [{WorldTraffic},{WorldFleet},{Simulation},{loadWorldRoadMaterials},{THREE,RAPIER}]=await Promise.all(['/src/simulation/WorldTraffic.ts','/src/simulation/WorldFleet.ts','/src/simulation/Simulation.ts','/src/assets/worldRoadMaterials.ts','/tests/fixtures/native-render-dependencies.ts'].map(p=>import(p)));
+  await RAPIER.init();
+  const sim=new Simulation(),scene=new THREE.Scene(),base=new URL('/play/world/',location.href).href;
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(700,.5,700).setTranslation(2490,12,1680));
+  sim.respawn={x:2495,y:12.55,z:1687};sim.resetPlayer();sim.world.step();
+  const fleet=new WorldFleet(sim,scene,await loadWorldRoadMaterials(base),undefined,base),traffic=new WorldTraffic(sim,fleet,base);
+  let checks: boolean[]|undefined;
+  try{
+   let budget=3;
+   fleet.trafficDrivers=()=>budget;
+   fleet.trafficPick=()=>({modelId:492});
+   fleet.spawnTrafficCar=async(_id:number,point:{x:number;y:number;z:number},_angle:number,canPublish:()=>boolean)=>{
+    if(checks)return;
+    const clear=canPublish();
+    budget=0;
+    const stopped=canPublish();
+    budget=3;
+    traffic.creationPeds=()=>[point];
+    const occupied=canPublish();
+    checks=[clear,stopped,occupied];
+   };
+   for(let i=0;i<300&&!checks;i++){traffic.update(i*2100);await new Promise(r=>setTimeout(r,20));}
+   if(!checks)throw Error(JSON.stringify(traffic.snapshot()));
+   return checks;
+  }finally{traffic.dispose();fleet.dispose();sim.dispose();}
+ });
+ expect(result).toEqual([true,false,false]);
+});

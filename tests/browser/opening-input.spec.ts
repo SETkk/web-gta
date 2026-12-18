@@ -465,7 +465,7 @@ test.describe('first touch ride',()=>{
     await page.locator('.touch-steering-choice [data-steering=stick]').tap();
     const mount:number[]=await page.evaluate(()=>(window as any).mountFrames);
     expect(Math.min(...mount)).toBeGreaterThan(-.95);
-    const controls=['Horn','Enter','Look back','Gas','Brake','Bunny hop','H-brake'];
+    const controls=['Horn','Exit','Look back','Gas','Brake','Bunny hop','H-brake'];
     await checkLayout(568,320,controls);
     await checkLayout(844,390,controls);
     await page.waitForFunction(()=>(window as any).__game.missionForProfiling().runtime.game.help.message!=='');

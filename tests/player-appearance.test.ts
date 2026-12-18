@@ -89,3 +89,28 @@ test('a pending preview cannot replace the restored style after a slow file read
  expect(model.requested).toBe(original);
  expect(install).not.toHaveBeenCalled();
 });
+
+test('black tank preview and cancel change only the garment, even with a haircut',async()=>{
+ const files=[...parts()].map(([name,bytes])=>new File([bytes],name));
+ const model=new PlayerAppearance(files,{}),clothes=new ScmClothes();
+ clothes.setTextureAndModel('tash','head',1);
+ const preview=async(name:string)=>{
+  clothes.setTextureAndModel(name,'vest',0);
+  const install=vi.fn((_body:ReturnType<typeof readPlayerBaseBody>,_headOnly:boolean)=>true);
+  await model.update(playerAppearance(200,50,clothes),install);
+  expect(install).toHaveBeenCalledWith(expect.anything(),false);
+  return install.mock.calls[0][0];
+ };
+ const white=await preview('vest'),black=await preview('vestblack'),cancel=await preview('vest');
+ const pixels=(b:typeof white)=>b.textures[0].mips[0].data;
+ const a=pixels(white),b=pixels(black);
+ let changed=0;
+ for(let i=0;i<a.length;i+=4){
+  if(a[i+3]!==b[i+3]||b[i]>a[i])throw Error('Invalid garment shading');
+  if(a[i]!==b[i])changed++;
+ }
+ expect(changed).toBeGreaterThan(1000);
+ expect(changed).toBeLessThan(a.length/4);
+ expect(hash(black)).toBe(hash(white));
+ expect(Buffer.compare(Buffer.from(pixels(cancel)),Buffer.from(a))).toBe(0);
+});

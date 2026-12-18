@@ -4,7 +4,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
  * Car-to-pedestrian impacts follow CPhysical::ApplyCollision's ped branch in
  * WorldPedestrians, where the car counts ten times its mass instead of meeting a
  * kinematic wall. Memberships sit in the high 16 bits, filters in the low 16. */
-const CAR=0x0002,PED=0x0004,FALLEN=0x0008,WORLD_MESH=0x0010,CAR_MESH=0x0020,POOL_BALL=0x0040,SCRIPT_OBJECT=0x0080,DEBRIS=0x0100;
+const CAR=0x0002,PED=0x0004,FALLEN=0x0008,WORLD_MESH=0x0010,CAR_MESH=0x0020,POOL_BALL=0x0040,SCRIPT_OBJECT=0x0080,DEBRIS=0x0100,DOOR_FRAME=0x0200;
 const groups=(membership:number,filter:number)=>((membership<<16)|(filter&0xffff))>>>0;
 export const CAR_SOLVER_GROUPS=groups(CAR,0xffff&~PED);
 export const PED_SOLVER_GROUPS=groups(PED,0xffff&~CAR&~CAR_MESH);
@@ -19,7 +19,8 @@ export const FALLEN_LAMPPOST_SOLVER_GROUPS=groups(FALLEN,0xffff&~CAR&~CAR_MESH);
 export const WORLD_MESH_SOLVER_GROUPS=groups(WORLD_MESH,0xffff);
 // The placed hinge's own jamb can overlap the swinging panel. Travel is
 // bounded by its angular stops. Keep contact with walkers and loose props.
-export const SWING_DOOR_SOLVER_GROUPS=groups(SCRIPT_OBJECT,0xffff&~WORLD_MESH);
+export const DOOR_FRAME_SOLVER_GROUPS=groups(DOOR_FRAME,0xffff);
+export const SWING_DOOR_SOLVER_GROUPS=groups(SCRIPT_OBJECT,0xffff&~WORLD_MESH&~DOOR_FRAME);
 export const CAR_MESH_SOLVER_GROUPS=groups(CAR_MESH,0xffff&~PED&~WORLD_MESH&~CAR_MESH);
 /** CObject::SpecialEntityPreCollisionStuff: rolling pool balls ignore ordinary CPhysicals.
  * Once pocketed they can collide with the table again; other pool balls retain bDisableZ in either state. */

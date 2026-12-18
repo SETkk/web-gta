@@ -400,10 +400,11 @@ export class WorldTraffic {
   });
   const paths=this.paths;this.busy=true;
    void paths.loadAround(player.x,player.z).then(async()=>{
-    if(this.disposed)return;
-    const maxDrivers=this.fleet.trafficDrivers()??3;
-    // CCarCtrl::GenerateRandomCars returns while the current area cannot see outside.
-    if(this.drivers.filter(d=>d.parking?.phase!=='parked').length+this.motorcycleDrivers.length>=maxDrivers||this.fleet.cars.size+this.motorcycleDrivers.length>=9||!this.fleet.outside()||this.noSpawn())return;
+   // A mission can suspend traffic while the road, geometry or full model is loading.
+   const hasRoom=()=>!this.disposed&&this.fleet.outside()&&!this.noSpawn()&&
+    this.fleet.cars.size+this.motorcycleDrivers.length<9&&
+    this.drivers.filter(d=>d.parking?.phase!=='parked').length+this.motorcycleDrivers.length<(this.fleet.trafficDrivers()??3);
+   if(!hasRoom())return;
    const p=this.sim.worldFocus,centre=toNative(p),view=this.creationView(),rand=()=>Math.floor(Math.random()*0x80000000);
    // CCarCtrl::GenerateOneRandomCar's way to a place (two tries a frame there; a handful a check here, the browser's).
    for(let attempt=0;attempt<RANDOM_CAR_TRIES;attempt++){
@@ -427,7 +428,7 @@ export class WorldTraffic {
     // Read only geometry on a cold lookup. The same model and cruise draw must
     // be used for the approach test, the lane inset and the published driver.
     const bounds=await this.fleet.trafficCarBounds(modelId);
-    if(this.disposed||!this.fleet.outside()||this.noSpawn())return;
+    if(!hasRoom())return;
     const lane=rand()%laneCount,from=hit.node1.position,to=hit.node2.position,nodeDistance=Math.hypot(to[0]-from[0],to[1]-from[1]);
     const {t,cruise}=trafficPlacement(modelId,bounds,hit.t,nodeDistance,rand()),route=travel(link);
     const along=lanePoint({...route,position:{x:from[0]+(to[0]-from[0])*t,y:from[1]+(to[1]-from[1])*t}},lane),x=along.x,z=-along.y;
@@ -443,7 +444,9 @@ export class WorldTraffic {
     if(!hit2||hit2.normal.y<.8)continue;
     const foot=top-hit2.timeOfImpact,position={x,y:foot,z};
     if(this.fleet.trafficSpaceBlocked(position,heading,bounds))continue;
-    const canPublish=()=>!this.disposed&&this.fleet.outside()&&!this.noSpawn()&&this.fleet.canChangePopulation({x,y:foot+1,z},6)&&Math.hypot(x-this.sim.worldFocus.x,z-this.sim.worldFocus.z)<=100;
+    // Check the final lane position, since the original search point precedes the lane inset.
+    const canPublish=()=>hasRoom()&&this.fleet.canChangePopulation({x,y:foot+1,z},6)&&
+     Math.hypot(x-this.sim.worldFocus.x,z-this.sim.worldFocus.z)<=100&&!this.kindaColliding({x,y:-z},RANDOM_CAR_CLEARANCE);
     if(patrolDue&&patrolBike===undefined){
      const patrol=await this.spawnPatrol?.(position,heading,speedCode,()=>canPublish()&&this.patrolCarModel?.()===patrolCar);
      if(patrol){this.serial++;break;}

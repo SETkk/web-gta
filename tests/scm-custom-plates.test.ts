@@ -2,7 +2,7 @@ import {describe,expect,test} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {ScmThread,type ScmThreadHost,type ScmWorldCommands} from '../src/engine/ScmThread';
 import {ScmGameState} from '../src/engine/ScmGameState';
-import {readScmHeader,decodeScmInstructions} from '../src/assets/scm';
+import {readScmHeader} from '../src/assets/scm';
 import {scmOpcode} from '../src/engine/scmOpcodes';
 
 const file=()=>new Uint8Array(readFileSync('public/play/world/files/scripts/main.scm'));

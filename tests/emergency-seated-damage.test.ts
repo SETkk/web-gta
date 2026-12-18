@@ -35,7 +35,7 @@ test('a moving driver holds the dead seat instead of taking an exit that the car
  const {car,member,host}=fixture();car.car.body.linvel=()=>({x:100,y:0,z:0});host.onCrewDiesOut=vi.fn();host.crewShot(car,0,25,22,true);host.seconds=9;host.stepDeadDriver(member);expect(host.onCrewDiesOut).not.toHaveBeenCalled();expect(member.driverDead).toBe(true);expect(host.vitals(member,0).dead).toBe(true);expect(car.driverOut).toBe(false);expect(host.crewSeats().map((p:any)=>p.seat)).toEqual([2]);
 });
 test('a wounded fireman passenger description preserves live and counted-dead vitals',()=>{
- const {car,member,host}=fixture('fireman');host.crewShot(car,1,25);expect(host.frontPassengerOf(car)).toMatchObject({vitals:{health:80,armour:0},dead:false,deathAccounted:false});host.crewShot(car,1,25,22,true);expect(host.frontPassengerOf(car)).toMatchObject({vitals:{health:0,armour:0},dead:true,deathAccounted:true});
+ const {car,host}=fixture('fireman');host.crewShot(car,1,25);expect(host.frontPassengerOf(car)).toMatchObject({vitals:{health:80,armour:0},dead:false,deathAccounted:false});host.crewShot(car,1,25,22,true);expect(host.frontPassengerOf(car)).toMatchObject({vitals:{health:0,armour:0},dead:true,deathAccounted:true});
 });
 test('an exiting medic supplies current seat vitals to the actual foot-body bridge',async()=>{
  const {car,member,host}=fixture(),m=member.medics[1];host.crewShot(car,2,25);host.doorPoint=()=>({x:0,y:0,z:0});car.worldPoint=(p:any)=>p;car.heading=()=>0;host.sim={world:{castRay:()=>null}};host.crowd={spawnCrew:vi.fn(async()=>false)};await host.finishExit(member,m);expect(host.crowd.spawnCrew.mock.calls[0][4]).toMatchObject({health:65,armour:0});

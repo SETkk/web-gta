@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { Matrix4, Raycaster, SkinnedMesh, Vector3 } from 'three';
-import { bindAnimation } from '../src/animation/bind';
+import { bindAnimation, withoutForeignTracks } from '../src/animation/bind';
 import { modelObject, placedModelObjects } from '../src/assets/ModelObjects';
 import { readDff } from '../src/assets/dff';
 import { readIfp, type NativeAnimation } from '../src/assets/ifp';
@@ -78,4 +78,43 @@ test('animated sorting proxy preserves precise ray hits outside the rest pose',(
  const before=ray.intersectObject(skinned,false);expect(before.length).toBeGreaterThan(0);
  animation.updateBounds();const after=ray.intersectObject(skinned,false);
  expect(before.map(hit=>hit.point.toArray())).toEqual(after.map(hit=>hit.point.toArray()));object.dispose();
+});
+
+test('a name-bound prop track may carry a matching HAnim tag, without rewriting the shared clip',()=>{
+  const data=model(), source=clip(), object=modelObject(data);
+  try {
+    const root=source.tracks[0];
+    root.boneId=-1;
+    root.name='root(tag10)';
+    const filtered=withoutForeignTracks(data,source);
+    expect(filtered.tracks[0].boneId).toBe(10);
+    expect(root.boneId).toBe(-1);
+    const binding=bindAnimation(data,object.root,filtered);
+    expect(binding.trackCount).toBe(2);
+    binding.sample(1,false);
+    expect(object.root.getObjectByName('Root')!.matrix.elements[12]).not.toBe(0);
+    for(const name of ['Tip(tag10)','Root(tag999)','Root(tag10) extra']){
+      root.name=name;
+      expect(withoutForeignTracks(data,source).tracks).toEqual([source.tracks[1]]);
+    }
+    root.name='root(tag10)';
+    root.boneId=999;
+    expect(withoutForeignTracks(data,source).tracks).toEqual([source.tracks[1]]);
+  } finally { object.dispose(); }
+});
+
+test('prop aliases only resolve missing names and never override explicit or ambiguous bindings',()=>{
+  const data=model(), source=clip(), track=source.tracks[1];
+  const aliases=new Map([['tip','root'],['exported_tip','tip']]);
+  const resolve=()=>withoutForeignTracks(data,source,aliases).tracks;
+  expect(resolve()[1]).toBe(track);
+  track.name='exported_tip';
+  expect(resolve()[1].name).toBe('tip');
+  expect(track.name).toBe('exported_tip');
+  track.boneId=999;
+  expect(resolve()).toHaveLength(1);
+  track.boneId=-1;
+  const duplicate=model();
+  duplicate.frames.push(duplicate.frames.find(f=>f.name==='Tip')!);
+  expect(withoutForeignTracks(duplicate,source,aliases).tracks).toHaveLength(1);
 });

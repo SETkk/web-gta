@@ -12,7 +12,7 @@ test('NPC vehicle-head hits reach seated CJ, absorb armour and respect his scrip
   await page.evaluate(({vehicle,c})=>{const g=(window as any).__game,m=g.missionForProfiling();m.runtime.world.freezeVehiclePosition(vehicle,true);if(c.seat==='driver')m.runtime.world.warpPedIntoCar(1,vehicle);else m.runtime.world.warpPedIntoCarAsPassenger(1,vehicle,c.seat);m.runtime.world.setPedCanBeShotInVehicle(1,true);g.sim.playerCanBeDamaged=true;g.sim.playerProofs=undefined;},{vehicle,c});
   await page.waitForFunction(h=>{const g=(window as any).__game,v=g.missionForProfiling().vehicles.entity(h);return g.render().vehiclePose?.frame.vehicle===v.car.root;},vehicle,{timeout:30000});
   const result=await page.evaluate(async({vehicle,c})=>{
-   const dep='/tests/fixtures/native-render-dependencies.ts',{THREE,RAPIER}=await import(/* @vite-ignore */ dep),g=(window as any).__game,m=g.missionForProfiling(),v=m.vehicles.entity(vehicle),weapons=g.weapons(),crowd=g.pedestrians(),sim=g.sim,head=g.render().nativeCharacter.headPosition();
+   const dep='/tests/fixtures/native-render-dependencies.ts',{RAPIER}=await import(/* @vite-ignore */ dep),g=(window as any).__game,m=g.missionForProfiling(),v=m.vehicles.entity(vehicle),weapons=g.weapons(),crowd=g.pedestrians(),sim=g.sim,head=g.render().nativeCharacter.headPosition();
    const probes:any[]=[];
    for(const delta of [0,.1,-.05])for(const side of [{x:1,z:0},{x:-1,z:0},{x:0,z:1},{x:0,z:-1}]){
     const aim={x:head.x,y:head.y+delta,z:head.z},source={x:aim.x+side.x*8,y:aim.y,z:aim.z+side.z*8},direction={x:-side.x,y:0,z:-side.z},physical=weapons.ray(source,direction,20,sim.playerBody);
@@ -33,7 +33,7 @@ test('NPC vehicle-head hits reach seated CJ, absorb armour and respect his scrip
    let realCop:any;
    if(c.model===492&&c.seat==='driver'){
     const id=await crowd.spawnOfficer('lapd1',22,{x:q.source.x,y:q.source.y-1.6,z:q.source.z},0),cop=crowd.people.find((p:any)=>p.id===id);if(!cop?.weapon)throw Error('Missing cop muzzle fixture');cop.mission=true;cop.gunAccuracy=100;
-    const eye={...cop.actor.player.position,y:cop.actor.player.position.y+1.6},offset=new THREE.Vector3(q.aim.x-eye.x,q.aim.y-eye.y,q.aim.z-eye.z);
+    const eye={...cop.actor.player.position,y:cop.actor.player.position.y+1.6};
     sim.player.health=100;sim.player.armour=50;
     let steps=0;for(;steps<180&&sim.player.armour===50;steps++)crowd.stepPedGun(cop,cop.weapon,eye,q.aim,[v],1/30,true);
     const hitArmour=sim.player.armour,copPiece=sim.damageEvents.at(-1)?.piece;m.runtime.world.setPedCanBeShotInVehicle(1,false);sim.player.health=100;sim.player.armour=50;const carBefore=v.health;

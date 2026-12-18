@@ -15,3 +15,33 @@ for(const emitter of ['script','gang'])for(const friendly of [false,true])for(co
   const scaled=Math.fround(Math.fround(info.damage)*NATIVE_PLAYER_DAMAGE_MULT),damage=friendly?Math.min(Math.fround(scaled*Math.fround(.1)),12.5):scaled;expect(friendlyWithPlayer).toHaveBeenCalledOnce();expect(friendlyWithPlayer.mock.calls[0][0]).toMatchObject(source);expect(sim.player.health).toBe(Math.fround(100-damage));expect(sim.damageEvents.at(-1)).toMatchObject({health:damage,died:false});expect(finish).toHaveBeenCalledExactlyOnceWith(true);
  }finally{sim.dispose();}
 });
+
+test('an ambient drive-by checks traffic density and player protection before requesting a car',()=>{
+ const gangTurf=vi.fn(),host=Object.assign(Object.create(GangDriveBy.prototype),{
+  fleet:{carDensity:()=>0},paths:{},gangs:[[]],gunCache:{},nextCheck:0,lastAttack:-Infinity,
+  units:[],sim:{player:{health:100,position:{x:0,z:0}}},gangTurf,
+ });
+ host.update(1000);
+ expect(gangTurf).not.toHaveBeenCalled();
+ host.fleet.carDensity=()=>1;
+ host.ignorePlayer=()=>true;
+ host.update(3000);
+ expect(gangTurf).not.toHaveBeenCalled();
+ host.ignorePlayer=()=>false;
+ host.update(5000);
+ expect(gangTurf).toHaveBeenCalledOnce();
+});
+
+test('everyone-ignore-player interrupts a passenger burst before the next shot',()=>{
+ const sim=new Simulation(),body=sim.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+ const state={time:0,rounds:info.clip,reload:0,active:true};
+ const unit={car:{car:{body}},shooter:{gunState:state,side:'right',shots:0}};
+ const host={sim,gunCache:{info,reloadSeconds:1},ignorePlayer:()=>true};
+ const probe=vi.spyOn(sim.world,'castRay');
+ try{
+  (GangDriveBy.prototype as any).stepShooter.call(host,unit,1/30,{x:0,y:0,z:-8});
+  expect(probe).not.toHaveBeenCalled();
+  expect(state.active).toBe(false);
+  expect(unit.shooter.shots).toBe(0);
+ }finally{probe.mockRestore();sim.dispose();}
+});

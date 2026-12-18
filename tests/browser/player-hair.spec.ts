@@ -85,3 +85,37 @@ test('a cutscene loaded again after a haircut uses the new look on its own skele
   });
  }
 });
+
+
+test('a tank preview darkens the live torso and cancel restores the original material',async({page})=>{
+ test.setTimeout(100000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
+ await endStoryMission(page);
+ await page.waitForFunction(()=>(window as any).__game.render().nativeCharacter?.snapshot().bodySwaps>0);
+ const light=()=>page.evaluate(()=>{
+  let sum=0;
+  (window as any).__game.render().nativeCharacter.owner.root.traverse((mesh:any)=>{
+   if(!mesh.isSkinnedMesh||mesh.userData.nativeAtomic!==0)return;
+   const mat=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
+   const data=mat.map.image.data;
+   for(let i=0;i<data.length;i+=4)sum+=data[i]+data[i+1]+data[i+2];
+  });
+  return sum;
+ });
+ const initial=await light();
+ expect(initial).toBeGreaterThan(0);
+ const preview=(cancel:boolean)=>page.evaluate(cancel=>{
+  const {game,world}=(window as any).__game.missionForProfiling().runtime;
+  if(cancel)game.clothes.restoreState();
+  else{
+   game.clothes.storeState();
+   game.clothes.setTextureAndModel('vestblack','vest',0);
+  }
+  world.buildPlayerModel(0);
+ },cancel);
+ await preview(false);
+ await expect.poll(light).toBeLessThan(initial*.95);
+ await preview(true);
+ await expect.poll(light).toEqual(initial);
+});

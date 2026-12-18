@@ -83,7 +83,6 @@ test('a script ped gets on a script BMX and rides it to a point, and the peds ke
  // TASK_PLAY_ANIM does not take the rider off: INTRO1's homies wave BMX_COMEON (MISC) from their saddles and ride on.
  const gaveUp=()=>page.evaluate(()=>(window as any).__game.missionForProfiling().snapshot().gaveUp.length);
  const before=await gaveUp();
- const PLAY=0x0605;
  await page.evaluate(({ped})=>(window as any).__game.missionForProfiling().runtime.world.givePedScriptedTask(ped,{kind:'playAnim',animationName:'BMX_COMEON',animationFile:'MISC',blendSpeed:4,loop:false,lockX:false,lockY:false,keepLastFrame:false,time:-1,interruptable:true},0x0605),made);
  const seated=()=>page.evaluate(({ped,bike})=>(window as any).__game.missionForProfiling().runtime.world.pedVehicle(ped)===bike,made);
  const drawn=()=>page.evaluate(bike=>{const g=(window as any).__game,b=g.missionForProfiling().vehicles.entity(bike);return g.occupants().views.get(`script:${b.car.body.handle}:driver`)?.view.snapshot().vehicleClip??null;},made.bike);

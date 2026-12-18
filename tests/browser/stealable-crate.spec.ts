@@ -57,3 +57,30 @@ test('CJ picks up a stealable crate with the enter/exit button and sets it down 
  expect(down.contact).toBe(night.contact);
  expect(errors).toEqual([]);
 });
+
+test.describe('touch with no active tutorial',()=>{
+ test.use({hasTouch:true,viewport:{width:667,height:375}});
+ test('the enter button offers a nearby crate and stays available to put it down',async({page})=>{
+  test.setTimeout(120000);
+  await page.goto('/?touch=1');
+  await page.getByRole('button',{name:'Explore San Andreas',exact:true}).tap({timeout:60000});
+  await endStoryMission(page);
+  await expect.poll(async()=>(await state(page)).player.grounded,{timeout:45000}).toBe(true);
+  const handle=await page.evaluate(()=>{
+   const g=(window as any).__game,m=g.missionForProfiling(),p=g.sim.player.position,h=g.sim.player.heading;
+   const x=p.x+Math.sin(h)*1.1,z=p.z+Math.cos(h)*1.1;
+   const o=m.runtime.game.objects.create('DB_AMMO',{x,y:-z,z:g.groundAt(x,z,p.y+2)??p.y},{missionCleanup:false});
+   m.adapterRef.setObjectAsStealable(o.handle,true);
+   return o.handle;
+  });
+  const enter=page.getByRole('button',{name:'Enter',exact:true});
+  await expect(enter).toHaveAttribute('aria-description','Pick up',{timeout:8000});
+  await enter.tap();
+  await expect.poll(async()=>(await crate(page,handle)).held).toBe(true);
+  await expect(enter).toHaveAttribute('aria-description','Put down');
+  await expect.poll(()=>page.evaluate(()=>(window as any).__game.render().nativeCharacter.reactionName!=='liftup')).toBe(true);
+  await enter.tap();
+  await expect.poll(async()=>(await crate(page,handle)).held).toBe(false);
+  expect((await state(page)).carEntry.phase??null).toBeNull();
+ });
+});

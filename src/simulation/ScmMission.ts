@@ -47,7 +47,7 @@ import type {DriveByEntityTarget} from './scriptDriveBy';
 import {NativePedGroup,LEADER_MEM_ID} from '../ped/nativePedGroup';
 import {findClosestStraightRoad,findNodeCoorsForScript,findNodeCoorsForScriptBetween,findNodeOrientationForCarPlacement,findNthNodeClosestToCoors} from './nativeScriptCarNodes';
 import type {PathArea,PathNode} from '../assets/pathNodes';
-import {MAX_DECISION_CHOICES,type DecisionChoice,type DecisionMaker} from '../ped/nativeDecisionMaker';
+import {MAX_DECISION_CHOICES,EVENT as PED_EVENT,RELATIONSHIP as PED_RELATIONSHIP,TASK as PED_TASK,type DecisionChoice,type DecisionMaker} from '../ped/nativeDecisionMaker';
 import {PED_SIGHT_TARGET_RAISE,pedSightAngleAndRange} from '../ped/nativePedSight';
 import {isMissionObjectType,MAX_SCRIPT_OBJECTS,OBJECT_TEMPORARY,OBJECT_TYPE_DECORATION,type ScmObject} from '../engine/ScmObjects';
 import {furnitureFootprint,type FurnitureItem,type FurnitureSubgroup} from '../assets/furniture';
@@ -1032,7 +1032,7 @@ export const SCRIPT_PED_FIRST_HANDLE=1024,SCRIPT_VEHICLE_FIRST_HANDLE=1024;
 /** eRadioID::RADIO_OFF. */
 const RADIO_OFF=13;
 /** eVehicleAppearance::VEHICLE_APPEARANCE_AUTOMOBILE and _BIKE. */
-const VEHICLE_APPEARANCE_AUTOMOBILE=1,VEHICLE_APPEARANCE_BIKE=2;
+const VEHICLE_APPEARANCE_BIKE=2;
 /** IS_COP_VEHICLE_IN_AREA_3D_NO_SAVE's models: CVehicle::IsLawEnforcementVehicle's (iOS 0x100479618) less the
  * Predator, which the handler leaves out. */
 const COP_VEHICLE_MODELS:ReadonlySet<number>=new Set([...LAW_ENFORCEMENT_MODELS].filter(model=>model!==430));
@@ -2752,7 +2752,7 @@ export class ScmMission {
     if(point&&point.pedTypes.length<4)point.pedTypes.push(pedType);
    },
    // AUTHORED: live map reservations, direct approach and registered script-brain handoff; full queue/task graph remains partial.
-   useClosestMapAttractor:(ped,radius,model,x,y,z,name)=>this.useClosestMapAttractor(ped,radius,model,{x,y,z},name),
+   useClosestMapAttractor:(ped,radius,model,_x,_y,_z,name)=>this.useClosestMapAttractor(ped,radius,model,name),
    closestMapAttractorUser:(x,y,z,radius,model,name)=>{const effect=this.findMapAttractor({x,y,z},radius,model,name);if(!effect)return -1;for(const [ped,use]of this.mapAttractorUses)if(use.effect.key===effect.key&&use.arrived)return ped;return -1;},
    pedUsesMapAttractor:ped=>this.mapAttractorUses.has(ped),
    taskUseAttractor:(char,attractor)=>{
@@ -3923,7 +3923,7 @@ export class ScmMission {
   const effects=this.world.mapAttractorsNear?.(point.x,point.y,point.z,radius)??[];
   return closestMapAttractor(effects,point,model,name,ped===undefined?undefined:this.mapAttractorUses.get(ped)?.effect.key,effect=>ped===undefined||![...this.mapAttractorUses.values()].some(use=>use.effect.key===effect.key));
  }
- private useClosestMapAttractor(ped:number,radius:number,model:number|string,point:{x:number;y:number;z:number},name:string){
+ private useClosestMapAttractor(ped:number,radius:number,model:number|string,name:string){
   // The original seven sites name live peds. Deferred sequence construction has a separate native task lifetime.
   if(ped===-1)throw new UnsupportedScmCommand(-1,0x8a0,'TASK_USE_CLOSEST_MAP_ATTRACTOR','deferred sequence effect lifetime');
   const centre=ped===PLAYER_PED_HANDLE?this.world.playerPed().position:this.peds.positionOf(ped),effect=this.findMapAttractor(centre,radius,model,name,ped);
@@ -4916,6 +4916,21 @@ export class ScmMission {
   if(editable&&editable.maker===maker)return editable.rows;
   return maker?.file?this.world.decisionMakerFile?.(maker.file):undefined;
  }
+ /** Some depots publish only the default decision files. Android 2.11.311's
+  * m_norm and m_tough both answer event 36 on foot with a kill task.
+  * Never replace a published table or a script edit with that fallback. */
+ scriptDecisionFallback(slot:number,event:number,relationship:number){
+  const maker=this.runtime.game.decisionMakers.atIndex(slot);
+  if(!maker||maker.group||this.decisionMaker(slot))return undefined;
+  if(maker.file!=='m_norm.ped'&&maker.file!=='m_tough.ped')return;
+  if(event===PED_EVENT.acquaintancePedHate)return PED_TASK.killPedOnFoot;
+  // In m_tough, hearing a friendly shot only prompts a glance, never flight.
+  if(maker.file==='m_tough.ped'){
+   const threat=relationship===PED_RELATIONSHIP.threat;
+   if(event===PED_EVENT.shotFired)return threat?PED_TASK.killPedOnFoot:PED_TASK.none;
+   if(threat&&(event===PED_EVENT.gunAimedAt||event===PED_EVENT.damage))return PED_TASK.killPedOnFoot;
+  }
+ }
  /** Give the script its own rows once it needs to change the table. */
  private decisionsFor(decisionMaker:number){
   const slot=ScmDecisionMakers.indexOf(decisionMaker);
@@ -5323,6 +5338,16 @@ export class ScmMission {
    }
   }
  }
+ private liftTarget(position:{x:number;y:number;z:number},forward:{x:number;y:number;z:number}){
+  return findLiftableObjectAhead(this.playerLiftableObjects(),position,forward,object=>this.world.scriptObjectSectorBounds?.(object));
+ }
+ /** Match playerStealKey's priority over entering even when no help text is up. */
+ playerCarryAction(){
+  const held=this.heldObjectOf(PLAYER_PED_HANDLE);
+  if(held)return held.stealable?'Put down':undefined;
+  const me=this.world.playerPed(),h=(me.heading??0)*Math.PI/180;
+  return this.liftTarget(me.position,{x:-Math.sin(h),y:Math.cos(h),z:0})?'Pick up':undefined;
+ }
  /** The enter/exit button on foot near a stealable object. CPlayerInfo::FindObjectToSteal (0x56DBD0) and the code
   * that calls it are unreversed in gta-reversed. On PC the button does it, as GUNS1 (Home Invasion) tells the player
   * ("Press ~k~~VEHICLE_ENTER_EXIT~ to pick up the crate", "... to put the crate in the truck"); the iOS build picks up
@@ -5348,7 +5373,7 @@ export class ScmMission {
    this.puttingDown={object:held.handle,at:this.clockMs+group.putDownAt*1000,forward};
    return true;
   }
-  const best=findLiftableObjectAhead(this.playerLiftableObjects(),me.position,forward,object=>this.world.scriptObjectSectorBounds?.(object));
+  const best=this.liftTarget(me.position,forward);
   if(!best)return false;
   // CTaskSimplePickUpEntity's LIFTUP clip of the group the object stands at, then CRRY_PRTIAL over his walk.
   const group=carryGroupFor(me.position.z,best.position.z);

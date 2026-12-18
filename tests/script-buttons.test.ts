@@ -54,3 +54,17 @@ test('a read-only price row uses the script decision buttons until the preview f
  expect(touchMenuActions(undefined,both,true)).toEqual([]);
  expect(touchMenuActions({type:0,interactive:[true,true]},new Set(),true)).toEqual(['MENU_UP','MENU_DOWN','MENU_BACK','MENU_SELECT']);
 });
+
+test('a paid preview cannot advertise stale Back or Select through the eating animation',()=>{
+ const reads=new ScriptButtonReads(),counts=new Array(20).fill(0);
+ const preview={type:0,interactive:[false,true] as [boolean,boolean]};
+ const sample=(now:number)=>reads.update(i=>counts[i],now);
+ counts[BUTTON.cross]=counts[BUTTON.triangle]=counts[BUTTON.leftShoulder1]=1;
+ const recent=sample(100);
+ expect(touchMenuActions(preview,recent,true)).toEqual(['MENU_BACK','MENU_SELECT']);
+ reads.purchased(recent);
+ expect([...recent]).toEqual([BUTTON.leftShoulder1]);
+ expect(touchMenuActions(preview,sample(200),true)).toEqual([]);
+ counts[BUTTON.triangle]++;
+ expect(touchMenuActions(preview,sample(250),true)).toEqual(['MENU_BACK']);
+});

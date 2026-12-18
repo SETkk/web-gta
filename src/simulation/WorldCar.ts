@@ -63,7 +63,7 @@ const BURST_TYRE_MOD=.13;
 /** CVehicle::InflictDamage (unreversed in gta-reversed; iOS 0x1004781b4): a round strictly within this of the petrolcap
  * dummy, in 3D, hits the tank, which then takes PETROL_TANK_DAMAGE (0x44898000) or what health is left. */
 const PETROL_TANK_REACH=.25,PETROL_TANK_DAMAGE=1100;
-import {VEHICLE_ELASTICITY,impulseVelocityChange,newObjectState,twoBodyCollision,vehicleHitsObject,vehicleUprootsObject,type NativeObjectState,type ObjectDamageResult} from './nativeObjectDamage';
+import {VEHICLE_ELASTICITY,newObjectState,twoBodyCollision,vehicleHitsObject,vehicleUprootsObject} from './nativeObjectDamage';
 import {fixedImpactFrame,strongestFixedImpact,readVehiclePairs,resolveVehicleProps,type VehicleContactImpact,type VehicleProp} from './vehiclePropContacts';
 import {installNativeCar,type NativeCarAssets} from './installNativeCar';
 import type {TakeVehicleExtraSlots} from '../vehicle/nativeVehicleExtras';

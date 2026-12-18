@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import {BikeMount,bikeCanJumpOut,bikeCanStepOut,bikeDoorApproachPoint} from '../src/simulation/BikeMount';
 import {Simulation} from '../src/simulation/Simulation';
 import type {VehicleAnimationLibrary} from '../src/assets/vehicleAnimations';
-import type {WorldBike} from '../src/simulation/WorldBike';
+import {WorldBike} from '../src/simulation/WorldBike';
 beforeAll(async()=>RAPIER.init());
 const still={x:0,y:0,z:0};
 test('a leaning bike moves the mount approach sideways without swinging it down with the saddle',()=>{
@@ -72,4 +72,23 @@ test('a rider pulled off a bike takes the hit clip on the saddle before he falls
  // Without the clip loaded the pull-off is immediate (the caller's fallback).
  const bare=new BikeMount({player:{position:{x:0,y:0,z:0}}} as any,{peek:()=>undefined} as any);
  expect(bare.jacked(bike)).toBe(false);
+});
+
+test('bike dismount clears a sloping street and ignores trigger volumes but respects solid obstacles',()=>{
+ const sim=new Simulation(),{world}=sim;
+ const body=world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0,.6,0));
+ const bike=Object.assign(Object.create(WorldBike.prototype),{body,sim});
+ try{
+  const angle=Math.PI/5;
+  world.createCollider(RAPIER.ColliderDesc.cuboid(6,.1,6).setRotation({x:Math.sin(angle/2),y:0,z:0,w:Math.cos(angle/2)}));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(4,4,4).setSensor(true));
+  world.step();
+  expect(bike.exitFoot()?.x).toBeCloseTo(-1.2);
+  for(const x of [-1.2,1.2])world.createCollider(RAPIER.ColliderDesc.cuboid(.4,3,.4).setTranslation(x,0,0));
+  world.step();
+  expect(bike.exitFoot()?.z).toBeCloseTo(2);
+  world.createCollider(RAPIER.ColliderDesc.cuboid(.4,3,.1).setTranslation(0,0,1.4));
+  world.step();
+  expect(bike.exitFoot()).toBeNull();
+ }finally{sim.dispose();}
 });

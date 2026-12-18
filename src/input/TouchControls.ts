@@ -322,6 +322,12 @@ export class TouchControls {
  private context:{action:string;element:HTMLButtonElement}[]=[];
  private latched=new Set<string>();
  private buttons:{spec:ButtonSpec;element:HTMLButtonElement}[]=[];
+ private crouchButton!:HTMLButtonElement;
+ /** Reflect the accepted stance, including automatic stand-up and a blocked attempt to stand. */
+ setCrouched(crouched:boolean){
+  const pressed=String(crouched);
+  if(this.crouchButton.getAttribute('aria-pressed')!==pressed)this.crouchButton.setAttribute('aria-pressed',pressed);
+ }
  private mode?:TouchMode;
  /** A tablet takes the port's iPad layouts. */
  private readonly tablet=isTabletScreen();
@@ -340,6 +346,7 @@ export class TouchControls {
   const pad=document.createElement('div');pad.className='touch-buttons';
   for(const spec of BUTTONS){
    const button=document.createElement('button');button.type='button';button.className=`touch-button ${spec.className}`;button.dataset.code=spec.code;button.setAttribute('aria-label',spec.label);
+   if(spec.code==='KeyC')this.crouchButton=button;
    if(spec.art){button.innerHTML=touchWidgetArtHtml(spec.art);button.classList.add('art');}else if(spec.icon)button.innerHTML=touchIconSvg(spec.icon);else button.textContent=spec.label;
    if(spec.carGun){this.carGunButton(spec,button,options);pad.append(button);this.buttons.push({spec,element:button});continue;}
    if(spec.swipeBack){this.swipeButton(spec,spec.swipeBack,button,options);pad.append(button);this.buttons.push({spec,element:button});continue;}
@@ -578,6 +585,8 @@ export class TouchControls {
   if(this.editing){this.editing.mode=mode;return;}
   if(mode===this.mode)return;
   this.mode=mode;this.element.dataset.mode=mode;
+  const entry=this.buttons.find(({spec})=>spec.className==='enter');
+  entry?.element.setAttribute('aria-label',mode==='vehicle'||mode==='aircraft'?'Exit':'Enter');
   if(mode!=='foot'&&mode!=='scope')this.cancelWeaponPress();
   if(mode==='cutscene'){this.releaseStick();this.releaseLook();}
   else if(mode==='vehicle'&&this.settings.steering==='arrows')this.releaseStick();
@@ -651,8 +660,19 @@ export class TouchControls {
  }
  /** The enter widget's art (its class's update, arm64 0x1004afd8c): the vehicle beside or under the player, or the
   * jetpack to take off (enterWidgetArt). */
- setEnterArt(art:TouchWidgetArt){
-  const span=this.buttons.find(b=>b.spec.className==='enter')?.element.querySelector<HTMLElement>('.widget-art');
+ setEnterArt(art:TouchWidgetArt,vehicleName?:string,carry?:'Pick up'|'Put down'){
+  const button=this.buttons.find(b=>b.spec.className==='enter')?.element;
+  if(!button)return;
+  // Two cars can use identical art. Keep the action name stable and identify the selected vehicle separately.
+  if(button.dataset.carry!==carry){
+   if(carry)button.dataset.carry=carry;
+   else delete button.dataset.carry;
+  }
+  vehicleName=carry??vehicleName;
+  if(vehicleName){
+   if(button.getAttribute('aria-description')!==vehicleName)button.setAttribute('aria-description',vehicleName);
+  }else button.removeAttribute('aria-description');
+  const span=button.querySelector<HTMLElement>('.widget-art');
   if(span)setTouchWidgetArt(span,art);
  }
  /** The attack widget's art for the weapon in hand (attackWidgetArt), on the Fire button. */
@@ -670,7 +690,8 @@ export class TouchControls {
  }
  private showButtons(){
   const mode=this.mode??'foot';
-  const scriptButtons=this.element.dataset.menu==='on'||this.element.dataset.rhythm==='on';
+  const activity=mode==='vehicle'?this.element.dataset.activity:undefined;
+  const scriptButtons=!!activity||this.element.dataset.menu==='on'||this.element.dataset.rhythm==='on';
   const hideChoice=mode!=='vehicle'||this.passenger||scriptButtons||this.settings.steeringChosen||!!this.editing;
   if(this.steeringPopup.hidden!==hideChoice){
    this.steeringPopup.hidden=hideChoice;
@@ -687,7 +708,9 @@ export class TouchControls {
    // Adjusting, a layout's every button shows, the ones it offers only now and then too.
    // (The Hydraulics button rides on the radio's place, and is moved with it.)
    if(this.editing){element.hidden=(spec.modes?!spec.modes.includes(mode):mode==='cutscene')||!!spec.steering&&spec.steering!==this.settings.steering||!!spec.carGun||!!spec.slot;continue;}
-   const hidden=scriptButtons||(spec.modes?!spec.modes.includes(mode):mode==='cutscene')||!!spec.contextual&&!this.offered.has(spec.className)||!!spec.steering&&spec.steering!==this.settings.steering||!!spec.driver&&this.passenger||!!spec.givesWayTo&&this.offered.has(spec.givesWayTo);
+   const hidden=activity==='wager'?!['Jump','Fire','Sprint','Pause'].includes(spec.label):
+    activity==='lowrider'?!['enter','hydraulics','pause'].includes(spec.className):
+    scriptButtons||(spec.modes?!spec.modes.includes(mode):mode==='cutscene')||!!spec.contextual&&!this.offered.has(spec.className)||!!spec.steering&&spec.steering!==this.settings.steering||!!spec.driver&&this.passenger||!!spec.givesWayTo&&this.offered.has(spec.givesWayTo);
    if(element.hidden===hidden)continue;element.hidden=hidden;
    if(hidden){
     if(spec.carGun)this.dropCarGun();
@@ -697,7 +720,7 @@ export class TouchControls {
   }
  }
  /** The pad actions the help box and prompt name now: their context buttons show, the rest hide (let go if held). */
- setPrompts(actions:Iterable<string>){
+ setPrompts(actions:Iterable<string>,activity?:'wager'|'lowrider'){
   const asked=new Set(actions);
   // A script menu up (its arrows asked): the menu's own lines take taps, and its buttons move under the left thumb.
   const menu=asked.has('MENU_SELECT')||asked.has('MENU_BACK'),menuChanged=(this.element.dataset.menu==='on')!==menu;
@@ -705,9 +728,19 @@ export class TouchControls {
   // A rhythm game's arrows stand where the pad's buttons do, which give way while they are up, as a menu's do.
   const rhythm=asked.has('RHYTHM_UP'),rhythmChanged=(this.element.dataset.rhythm==='on')!==rhythm;
   if(rhythmChanged){if(rhythm)this.element.dataset.rhythm='on';else delete this.element.dataset.rhythm;}
-  if(menuChanged||rhythmChanged){this.showButtons();this.steer();}
+  // The lowrider wager leaves CJ seated but reads the on-foot pad. The
+  // corresponding vehicle controls use different keys (notably Gas vs Sprint).
+  // During LOWGAME only the hydraulic stick and Exit are used. The pedals
+  // and steering controls would cover the approaching arrows.
+  if(menu||rhythm)activity=undefined;
+  const changed=this.element.dataset.activity!==activity;
+  if(changed){
+   if(activity){this.element.dataset.activity=activity;this.releaseStick();this.releaseLook();}
+   else delete this.element.dataset.activity;
+  }
+  if(menuChanged||rhythmChanged||changed){this.showButtons();this.steer();}
   for(const {action,element} of this.context){
-   const hidden=!asked.has(action)||this.passenger&&action==='TOGGLE_SUBMISSIONS';
+   const hidden=!!activity||!asked.has(action)||this.passenger&&action==='TOGGLE_SUBMISSIONS';
    if(element.hidden===hidden)continue;element.hidden=hidden;
    if(hidden)this.releaseElement(element);
   }
@@ -722,7 +755,7 @@ export class TouchControls {
  /** Feeds the tilt to the input while it steers: in a car, on a bike or in a boat with tilt steering chosen. */
  private steer(sample?:DeviceOrientationEvent){
   if(this.settings.steering!=='tilt'||this.mode!=='vehicle'||this.passenger||this.element.hidden||
-     this.keyboard||this.editing||this.element.dataset.menu==='on'||this.element.dataset.rhythm==='on'){
+     this.keyboard||this.editing||this.element.dataset.activity||this.element.dataset.menu==='on'||this.element.dataset.rhythm==='on'){
    this.input.tilt=undefined;return;
   }
   // Never project an old reading into a new screen orientation or replay

@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {ANIM_ANIMATION,UV_ANIMATION_DICTIONARY,UV_ANIMATION_LINEAR,UV_ANIMATION_PARAM,UV_ANIMATION_PLUGIN,UvAnimationPlayer,applyUvAffine,readUvAnimationDictionary,readUvAnimationPlugin,uvKeyframeMatrix,type UvAnimation} from '../src/assets/uvAnimation';
+import {ANIM_ANIMATION,UV_ANIMATION_DICTIONARY,UV_ANIMATION_LINEAR,UV_ANIMATION_PARAM,UvAnimationPlayer,applyUvAffine,readUvAnimationDictionary,readUvAnimationPlugin,uvKeyframeMatrix,type UvAnimation} from '../src/assets/uvAnimation';
 import {readDff} from '../src/assets/dff';
 /** RenderWare chunk: type, size, version, payload. */
 function chunk(type:number,payload:Uint8Array){const out=new Uint8Array(12+payload.length),v=new DataView(out.buffer);v.setUint32(0,type,true);v.setUint32(4,payload.length,true);v.setUint32(8,0x1803ffff,true);out.set(payload,12);return out;}

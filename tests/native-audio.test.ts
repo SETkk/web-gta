@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
-import {NativeAudioEnvironment,SOUND,type NativeAudioEntity,type NativeCamera,type NativeSound} from '../src/audio/native/NativeSound';
-import {NativeSoundManager,type NativeBankSlots,type NativeBankSound} from '../src/audio/native/NativeSoundManager';
+import {NativeAudioEnvironment,SOUND,type NativeAudioEntity,type NativeCamera} from '../src/audio/native/NativeSound';
+import {NativeSoundManager,type NativeBankSlots} from '../src/audio/native/NativeSoundManager';
 import {NativeBankLoader,SLOT,type NativeBankManifest} from '../src/audio/native/NativeBankLoader';
 import {NativeAudioEngine,NATIVE_AUDIO_FRAME_MS} from '../src/audio/native/NativeAudioEngine';
 import {NativeTwinLoopSound} from '../src/audio/native/NativeTwinLoopSound';

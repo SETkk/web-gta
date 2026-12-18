@@ -49,7 +49,7 @@ function run(world:Partial<ScmWorldCommands>,game=new ScmGameState(),...instruct
  const view=new DataView(space.buffer);
  return {thread,game,readInt:(offset:number)=>view.getInt32(offset,true)};
 }
-const PED=7,CAR=9,OBJECT=11;
+const PED=7,CAR=9;
 const op=scmOpcode;
 
 describe('the tasks of this batch',()=>{

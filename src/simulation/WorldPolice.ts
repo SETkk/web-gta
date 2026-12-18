@@ -1038,7 +1038,6 @@ export class WorldPolice {
   const suspectBody=rideBody?.isValid()?rideBody:undefined;
   this.generateRoadBlocks(!!suspectBody);
   const player=this.sim.player.position,target=suspectBody?.translation()??player,targetVelocity=suspectBody?.linvel()??{x:0,y:0,z:0};
-  const playerSpeed=suspectBody?Math.hypot(targetVelocity.x,targetVelocity.z)/50:this.sim.player.speed/50;
   const playerMoveSpeed={x:targetVelocity.x/50,y:-targetVelocity.z/50,z:targetVelocity.y/50};
   const qPlayer=suspectBody?.rotation(),playerMatrix=qPlayer&&new Quaternion(qPlayer.x,qPlayer.y,qPlayer.z,qPlayer.w);
   const playerForward=playerMatrix?new Vector3(0,0,-1).applyQuaternion(playerMatrix):{x:Math.sin(this.sim.player.heading),y:0,z:Math.cos(this.sim.player.heading)};

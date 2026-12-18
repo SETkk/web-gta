@@ -18,7 +18,6 @@ test('a dynamic script object falls, settles and flies off at the speed the scri
  });
  await page.waitForFunction(m=>{const v=(window as any).__game.scriptObjectViews();return !!v?.bodyOf(m.box)&&!!v?.bodyOf(m.held);},made,{timeout:60000});
  const o=(h:number)=>page.evaluate(h=>{const r=(window as any).__game.missionForProfiling().runtime.game.objects.at(h);return {z:r.position.z,x:r.position.x,static:r.isStatic,v:{...r.velocity}};},h);
- const w=(fn:string,...args:unknown[])=>page.evaluate(({fn,args})=>(window as any).__game.missionForProfiling().runtime.world[fn](...args),{fn,args});
  await page.evaluate(h=>(window as any).__game.missionForProfiling().runtime.game.objects.setDynamic(h,true),made.box);
  // It drops the three units to the ground and comes to rest static.
  await expect.poll(async()=>(await o(made.box)).static,{timeout:60000}).toBe(true);

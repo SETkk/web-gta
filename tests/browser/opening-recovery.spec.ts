@@ -21,7 +21,7 @@ for(const police of [false,true])test(police?'the first arrest after the BMX res
    const g=(window as any).__game,r=g.missionForProfiling().runtime;
    return !g.bikeMount().active&&!r.playerOnAMission()&&!r.game.alreadyRunningAMissionScript;
   });
-  await tap('Enter');
+  await tap('Exit');
   await page.waitForFunction(()=>{
    const g=(window as any).__game;
    return !g.bikeMount().active&&!g.fleet().occupiedBike&&g.sim.player.grounded;

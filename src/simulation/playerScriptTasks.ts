@@ -32,7 +32,7 @@ type Running=
  |{kind:'achieveHeading';heading:number}
  |{kind:'slideToCoord';x:number;z:number;heading:number;speed:number;remaining:number}
  |{kind:'goToPoint';x:number;z:number;y?:number;moveState:number;radius:number;moveStateRadius:number;remaining:number}
- |{kind:'playAnim';clip:string;loop:boolean;hold:boolean;release:boolean;remaining:number;phase:'loading'|'ready'|'playing';elapsed:number;uninterruptable:boolean}
+ |{kind:'playAnim';startedOnFoot:boolean;clip:string;loop:boolean;hold:boolean;release:boolean;remaining:number;phase:'loading'|'ready'|'playing';elapsed:number;uninterruptable:boolean}
  |{kind:'followRoute';points:{x:number;y:number;z:number}[];at:number;mode:number;traversals:number;moveState:number}
  |{kind:'enterCar';vehicle:number;remaining:number;started:boolean}
  |{kind:'leaveCar';vehicle?:number;immediately:boolean;started:boolean}
@@ -73,6 +73,8 @@ export interface PlayerTaskWorld{
  /** CTaskComplexEnterCarAsDriver on the player: his own walk to the door and get-in (CarEntry) for the car a script
   * handle names; false when it cannot begin. */
  enterCar?(vehicle:number):boolean;
+ /** The path to a usable driver seat stalled after the approach began. */
+ driverApproachBlocked?(vehicle:number):boolean;
  /** The Timed form out of time: set in at the wheel. */
  warpIntoCar?(vehicle:number):void;
  /** GetPositionToOpenCarDoor for a passenger seat of a script car (renderer coordinates), or none. */
@@ -199,12 +201,19 @@ export class PlayerScriptTasks{
  /** TASK_USE_MOBILE_PHONE with 0 (iOS 0x1001f7e34): the phone task found in his primary task, a sequence's step
   * too, is told to stop, and the sequence goes on to its next task. */
  stopPhone(body:PlayerTaskBody){if(this.running?.kind==='mobilePhone')this.next(body);}
- /** A zero-time player placement hold ends when the script returns control. */
+ /** The scripts use two placement holds across a control handoff. INTRO2
+  * stops the player on foot with a zero-time standstill. HOODS5 and other
+  * car scenes use a 2,000,000 ms straight handbrake while passengers board.
+  * Preserve real timed stops (including 600 ms) and sequence steps. */
  resumeControl(body:PlayerTaskBody){
   const s=this.sequence;
   if(!s||s.sequence)return;
   const order=s.orders[s.at-1];
   if(this.running?.kind==='standStill'&&order?.kind==='standStill'&&order.untilControl)this.next(body);
+  else if(this.running?.kind==='carTask'&&order?.kind==='carTempAction'&&order.action===6&&order.seconds===2000){
+   this.endCarTask();
+   this.next(body);
+  }
  }
  /** GET_SEQUENCE_PROGRESS on the player: the index of the task his sequence is on, -1 without one. */
  get progress(){const s=this.sequence;return s?.sequence?s.at-1:-1;}
@@ -267,7 +276,7 @@ export class PlayerScriptTasks{
    case 'goToPoint':this.running={kind:'goToPoint',x:order.x,z:-order.y,y:order.z>MAP_Z_LOW_LIMIT?order.z:undefined,moveState:order.moveState,
     radius:order.radius,moveStateRadius:order.moveStateRadius,remaining:order.seconds};break;
    case 'playAnim':{
-    const clip=order.name.toLowerCase(),own:Running={kind:'playAnim',clip,loop:order.loop,hold:order.keepLastFrame,release:!!order.release,remaining:order.seconds,phase:'loading',elapsed:0,uninterruptable:!!order.uninterruptable};
+    const clip=order.name.toLowerCase(),own:Running={kind:'playAnim',startedOnFoot:body.onFoot,clip,loop:order.loop,hold:order.keepLastFrame,release:!!order.release,remaining:order.seconds,phase:'loading',elapsed:0,uninterruptable:!!order.uninterruptable};
     this.running=own;
     const generation=this.generation;
     if(order.file.toLowerCase()==='ped'&&body.view?.hasReaction(clip)){own.phase='ready';break;}
@@ -359,6 +368,12 @@ export class PlayerScriptTasks{
      return undefined;
     }
     if(state!=='seated'&&o.remaining!==Number.POSITIVE_INFINITY){o.remaining-=dt;if(o.remaining<=0){this.world.warpIntoCar?.(o.vehicle);this.next(body);return undefined;}}
+    // The short pathfinding stall limit can expire before the scripted
+    // entry deadline. Retry the approach without restarting that clock.
+    if(state==='none'&&Number.isFinite(o.remaining)&&this.world.driverApproachBlocked?.(o.vehicle)){
+     this.world.enterCar?.(o.vehicle);
+     return undefined;
+    }
     if(state!=='entering')this.next(body);
     return undefined;
    }
@@ -524,7 +539,14 @@ export class PlayerScriptTasks{
     return {kind:'move',yaw:Math.atan2(gx,gz),walk:o.moveState<=5,sprint:o.moveState>=7};
    }
    case 'playAnim':{
+    // A looping seat pose belongs to the ride. A cutscene can put the
+    // player outside without sending another task to replace the loop.
     const view=body.view;
+    if(body.onFoot&&!o.startedOnFoot&&o.loop&&!o.uninterruptable){
+     if(o.phase==='playing'&&view?.reactionName===o.clip)view.clearReaction();
+     this.next(body);
+     return undefined;
+    }
     if(o.phase==='loading')return {kind:'hold'};
     if(o.phase==='ready'&&view){
      this.releaseFinishedAnimation(view);

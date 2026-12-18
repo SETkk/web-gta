@@ -9,6 +9,14 @@ import {BUTTON} from '../engine/ScmPads';
 /** When each pad button was last read, from the scripts' running counts (ScmPads.reads). */
 export class ScriptButtonReads {
  private counts:number[]=[];private at:number[]=[];
+ /** Back and Select from the previous preview are stale as soon as the
+  * purchase is accepted. Other recent reads still own their usual window. */
+ purchased(recent:Set<number>){
+  for(const button of [BUTTON.cross,BUTTON.triangle]){
+   this.at[button]=-Infinity;
+   recent.delete(button);
+  }
+ }
  /** The buttons read within `windowMs` of `now`, given each button's count so far. */
  update(reads:(button:number)=>number,now:number,windowMs=500):Set<number>{
   const recent=new Set<number>();

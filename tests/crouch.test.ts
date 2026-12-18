@@ -64,3 +64,13 @@ test('placing a player updates the current stance, next physics pose and interpo
     }
   }
 });
+
+test.each(['fixed','moving'])('CJ can stand through a %s trigger volume',kind=>{
+ sim=new Simulation();advance(.5);
+ expect(sim.setCrouched(true)).toBe(true);
+ const p=sim.player.position;
+ const body=sim.world.createRigidBody((kind==='fixed'?RAPIER.RigidBodyDesc.fixed():RAPIER.RigidBodyDesc.kinematicPositionBased()).setTranslation(p.x,p.y+1.6,p.z));
+ sim.world.createCollider(RAPIER.ColliderDesc.cuboid(1,.1,1).setSensor(true),body);
+ advance(.1);
+ expect(sim.setCrouched(false)).toBe(true);
+});

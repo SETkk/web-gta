@@ -54,12 +54,61 @@ export async function touchRideInput(page, dir) {
     }
     active = next;
   }
+  // Keep the thumb down while steering. Eight directions can drift a full
+  // road width on longer walks as the follow camera turns.
+  let secondFinger;
+  async function stick(angle, action, radius = 50) {
+    const from = { x: 110, y: page.viewportSize().height - 94, id: 1 };
+    const mode = action || 'stick';
+    if (active !== mode) {
+      await drive([], false);
+      secondFinger = [];
+      if (action) {
+        const box = await button(action).boundingBox();
+        if (!box) throw Error('No ' + action + ' control');
+        secondFinger.push({ x: box.x + box.width / 2, y: box.y + box.height / 2, id: 2 });
+      }
+      await touch('touchStart', [from, ...secondFinger]);
+      active = mode;
+    }
+    await touch('touchMove', [
+      { x: from.x + Math.sin(angle) * radius, y: from.y - Math.cos(angle) * radius, id: 1 },
+      ...secondFinger,
+    ]);
+  }
+  // Drag across the world in the empty area above the movement and fire controls.
+  async function look(dx, dy = 0) {
+    const { width, height } = page.viewportSize();
+    const point = (t) => [{ x: width * 0.66 + dx * t, y: height * 0.36 + dy * t, id: 7 }];
+    await touch('touchStart', point(0));
+    try {
+      for (let i = 1; i <= 6; i++) {
+        await touch('touchMove', point(i / 6));
+        await page.waitForTimeout(24);
+      }
+    } finally {
+      await touch('touchEnd', []);
+    }
+  }
+  async function hold(name, action) {
+    const box = await button(name).boundingBox();
+    if (!box) throw Error('Missing touch button ' + name);
+    const { x, y, width, height } = box;
+    await touch('touchStart', [{ x: x + width / 2, y: y + height / 2, id: 4 }]);
+    try {
+      await action();
+    } finally {
+      await touch('touchEnd', []);
+    }
+  }
   async function house() {
     await tap('Enter');
-    await page.waitForFunction(() => window.__game?.fleet()?.occupiedBike != null, undefined, { timeout: 20000 });
+    await page.waitForFunction(() => window.__game?.fleet()?.occupiedBike != null, undefined, {
+      timeout: 20000,
+    });
     await tap('Arrows');
     await shot('tutorial');
-    await tap('Enter');
+    await tap('Exit');
     await page.waitForFunction(() => window.__game.missionForProfiling().runtime.world.pedVehicle(1) == null);
     await page.evaluate(() => {
       const r = window.__game.missionForProfiling().runtime;
@@ -69,7 +118,9 @@ export async function touchRideInput(page, dir) {
       () =>
         window.__game
           .missionForProfiling()
-          .runtime.active.some(({ thread }) => thread.name === 'INTRO1' && thread.thisMustBeTheOnlyMissionRunning),
+          .runtime.active.some(
+            ({ thread }) => thread.name === 'INTRO1' && thread.thisMustBeTheOnlyMissionRunning,
+          ),
       undefined,
       { timeout: 45000 },
     );
@@ -101,5 +152,5 @@ export async function touchRideInput(page, dir) {
       await shot(name);
     }
   }
-  return { drive, house, tap, capture, sampleTutorial };
+  return { drive, stick, house, tap, hold, look, capture, sampleTutorial };
 }

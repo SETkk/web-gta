@@ -158,3 +158,18 @@ test('FORCE_DEATH_RESTART: wasted as of 3001 ms ago, a 4 s fade to black, no WAS
  expect(f.step(10040,10020)).toBe(GAMELOGIC_STATE_PLAYING);
  expect(f.named('resurrect')).toEqual([['resurrect',[10,20,30],90]]);
 });
+
+test('an arrest already in progress keeps one penalty and one restart if death finishes during the fade',()=>{
+ const f=fixture();
+ f.state.arrested=true;f.state.wanted=1;
+ expect(f.step(0,0)).toBe(GAMELOGIC_STATE_BUSTED);
+ expect(f.step(3001,2999)).toBe(GAMELOGIC_STATE_BUSTED);
+ f.state.dead=true;
+ expect(f.step(4100,4080)).toBe(GAMELOGIC_STATE_BUSTED);
+ f.state.fading=false;
+ expect(f.step(5100,5080)).toBe(GAMELOGIC_STATE_PLAYING);
+ expect(f.named('stat')).toEqual([['stat',133,1]]);
+ expect(f.named('wasted')).toEqual([]);
+ expect(f.named('punish')).toEqual([['punish',100]]);
+ expect(f.named('resurrect')).toEqual([['resurrect',[40,50,60],180]]);
+});

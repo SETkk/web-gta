@@ -213,6 +213,9 @@ for(const mode of ['empty','locked','occupied','lockedPullout','reclaim','pullAw
    return realDoorCheck(vehicle,seat);
   };
   crowd.scanVehicles=()=>[car];
+  // The first actor can cache unrelated traffic while the victim loads.
+  // Start with a fresh scan of the staged scene before the runner turns away.
+  p.vehicleScanner=undefined;
   crowd.startFleeShooting(p);
   return {id:p.id,handle:car.car.body.handle,locked,moving,victimId:probe.victimId};
  },mode);

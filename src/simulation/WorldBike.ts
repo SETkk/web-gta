@@ -357,7 +357,7 @@ export class WorldBike extends DrivableVehicle {
  readonly quadWheels={states:['normal','normal','normal','normal'] as ('normal'|'spinning'|'skidding'|'fixed')[],counts:[0,0,0,0],burst:[false,false,false,false]};
  readonly audio={states:['normal','normal'] as ('normal'|'spinning'|'skidding'|'fixed')[],counts:[0,0],contactWheels:0,driveOnGround:0,driveOnGroundLastFrame:0,spinForAudio:0,burst:[false,false],brake:0};
  /** Head/tail lamp glows (bike lamp pass): additive sprites at the hull ends, lit at night. */
- private lamp?:Sprite;private tailLamp?:Sprite;private night=0;
+ private lamp?:Sprite;private tailLamp?:Sprite;
  private parkedBeforeStep=false;
  private stepVelocity?:{x:number;y:number;z:number};
  /** The wheel support spheres used by the bicycle and quad adapters. */
@@ -557,14 +557,23 @@ export class WorldBike extends DrivableVehicle {
   if(Math.abs(this.speed())>2)return 'Slow down before leaving the bike.';
   return '';
  }
- /** Clear disembark spot beside the bike, or null when both sides are blocked. */
+ /** Prefer either side, then try behind the rear wheel on narrow streets. */
  exitFoot(){
-  const p=this.body.translation(),q=new Quaternion().copy(this.body.rotation());
-  for(const side of [-1,1]){
-   const out=new Vector3(side*1.2,1.5,0).applyQuaternion(q).add(new Vector3().copy(p));
-   const hit=this.sim.world.castRay(new RAPIER.Ray(out,{x:0,y:-1,z:0}),6,true,RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,undefined,this.sim.playerCollider,this.body);if(!hit)continue;
-   const foot={x:out.x,y:out.y-hit.timeOfImpact+.04,z:out.z},center={...foot,y:foot.y+.9};
-   if(this.sim.world.intersectionWithShape(center,{x:0,y:0,z:0,w:1},new RAPIER.Capsule(.6,.3),undefined,undefined,this.sim.playerCollider,this.body))continue;
+  const p=this.body.translation(),rear=new Vector3().copy(rotate(this.body.rotation(),{x:0,y:0,z:1}));
+  rear.y=0;rear.normalize();
+  if(!rear.lengthSq())return null;
+  const flags=RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,shape=new RAPIER.Capsule(.6,.3);
+  for(const [side,longitudinal] of [[-1.2,0],[1.2,0],[0,2]]){
+   // Cast vertically even when the bike is leaning against a wall.
+   const out={x:p.x+side*rear.z+longitudinal*rear.x,y:p.y+1.5,z:p.z-side*rear.x+longitudinal*rear.z};
+   const hit=this.sim.world.castRayAndGetNormal(new RAPIER.Ray(out,{x:0,y:-1,z:0}),6,true,flags,undefined,this.sim.playerCollider,this.body);
+   if(!hit||hit.normal.y<.65||hit.timeOfImpact>3.5)continue;
+   const from={...p,y:p.y+.5},toward={x:out.x-p.x,y:2-hit.timeOfImpact,z:out.z-p.z};
+   if(this.sim.world.castRay(new RAPIER.Ray(from,toward),1,true,flags,undefined,this.sim.playerCollider,this.body))continue;
+   // The lower hemisphere needs a full radius of clearance along the ground normal.
+   const lift=.3*(1/hit.normal.y-1);
+   const foot={...out,y:out.y-hit.timeOfImpact+.04+lift},center={...foot,y:foot.y+.9};
+   if(this.sim.world.intersectionWithShape(center,{x:0,y:0,z:0,w:1},shape,flags,undefined,this.sim.playerCollider))continue;
    return foot;
   }
   return null;
@@ -1789,7 +1798,7 @@ export class WorldBike extends DrivableVehicle {
    const reflection=worldAmbient?contact:Math.min(1.05,(mean+.5)*.95+.05);
    this.updateReflection(reflection*darkening);
   }
-  this.night=night;this.visual?.setNight(night);
+  this.visual?.setNight(night);
  }
  snapshot(){return {modelId:this.modelId,name:this.name,health:this.health,wrecked:this.wrecked,onFire:this.onFire,occupied:this.occupied,lean:+this.lean.toFixed(3),speed:+this.speed().toFixed(2),heading:+this.heading().toFixed(3),position:{...this.body.translation()},velocity:{...this.body.linvel()}};}
  /** What the script's vehicle host reads of any vehicle: the body under `car`, and whether it has gone (heading() is

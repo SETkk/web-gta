@@ -13,7 +13,7 @@ test('a script ped and the player dive and get up, and a ped looks at a car',asy
  await page.waitForFunction(h=>!!(window as any).__game.missionForProfiling().peds.entity(h),ped,{timeout:60000});
  const car=await page.evaluate(()=>{const g=(window as any).__game,p=g.state().player.position;return g.missionForProfiling().vehicles.create(596,{x:p.x-6,y:-p.z+7,z:-100},0);});
  await page.waitForFunction(c=>!!(window as any).__game.missionForProfiling().vehicles.entity(c),car,{timeout:60000});
- const DIVE=0x0645,LOOK=0x0603,STATUS=(h:number,op:number)=>(window as any).__game.missionForProfiling().runtime.world.scriptTaskStatus?.(h,op);
+ const DIVE=0x0645,LOOK=0x0603;
  await page.evaluate(({h,c,look})=>{const w=(window as any).__game.missionForProfiling().runtime.world;w.givePedScriptedTask(h,{kind:'lookAtVehicle',vehicle:c,time:2000},look);},{h:ped,c:car,look:LOOK});
  const before=await page.evaluate(h=>{const g=(window as any).__game,e=g.missionForProfiling().peds.entity(h);return {x:e.actor.player.position.x,z:e.actor.player.position.z,look:!!e.look,player:{...g.sim.player.position}};},ped);
  expect(before.look).toBe(true);

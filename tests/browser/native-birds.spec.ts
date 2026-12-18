@@ -16,7 +16,6 @@ test('birds fly past the camera by day and a gunshot drops one',async({page})=>{
  const flying=await state();expect(flying.birds.count).toBeGreaterThan(0);
  // Face the nearest bird (native (x, y, z) is the renderer's (x, z, -y)): CalcScreenCoors does not draw a bird within
  // a unit of the near clip, so one behind the camera is not drawn.
- const nearest=async()=>{const s=await state(),p=s.player.position;return s.birds.positions.map(([x,y,z]:number[])=>({x,y:z,z:-y})).sort((a:any,b:any)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))[0];};
  // A bird almost overhead has no depth along the view either, so face one at least 4 units out; a flock that flew out of
  // range is replaced.
  const faceNearest=async()=>{

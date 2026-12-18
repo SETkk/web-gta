@@ -8,7 +8,7 @@ import {PANE_POLY_POSITIONS} from '../simulation/nativeGlass';
  * 30 units). No depth write; fog on. Native (x, y, z) becomes the scene's (x, z, -y). */
 export class GlassPanesView {
  private highlight:Mesh<BufferGeometry,MeshBasicMaterial>;private shatter:Mesh<BufferGeometry,MeshBasicMaterial>;
- constructor(private scene:Scene){
+ constructor(scene:Scene){
   const make=(blending:typeof AdditiveBlending|typeof NormalBlending)=>{
    const g=new BufferGeometry(),n=MAX_PANES*3;
    g.setAttribute('position',new BufferAttribute(new Float32Array(n*3),3).setUsage(DynamicDrawUsage));

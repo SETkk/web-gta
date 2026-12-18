@@ -465,3 +465,39 @@ test('refreshing the pause menu during motion permission keeps the pending choic
   });
   expect(result).toEqual({ shown: 'tilt', checked: true, steering: 'tilt', gyro: true });
 });
+
+test('the seated wager exposes the three on-foot pad actions and restores vehicle controls', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.evaluate(() => {
+    const { controls } = (window as any).touchOwnership;
+    controls.setMode('vehicle');
+    controls.setOffered(['hydraulics']);
+    controls.setPrompts(['PED_JUMPING', 'PED_FIREWEAPON', 'PED_SPRINT', 'VEHICLE_LOOKLEFT', 'VEHICLE_LOOKRIGHT'], 'wager');
+  });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  for (const name of ['Gas', 'Brake', 'H-brake', 'Hydraulics', 'Steer left', '◀ Look', 'Look ▶'])
+    await expect(button(name)).toBeHidden();
+  const session = await page.context().newCDPSession(page);
+  for (const [name, field] of [['Jump', 'square'], ['Fire', 'circle'], ['Sprint', 'cross']]) {
+    const box = await button(name).boundingBox();
+    expect(box).toBeTruthy();
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
+      { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2, id: 1 },
+    ] });
+    const value = await page.evaluate(async field => {
+      const padsPath = '/src/engine/ScmPads.ts', statePath = '/src/input/nativePadState.ts';
+      const { ScmPads } = await import(padsPath), { updateScriptPad } = await import(statePath);
+      const pads = new ScmPads();
+      updateScriptPad(pads, (window as any).touchOwnership.input, 'thirdPerson', false, false, false);
+      return pads.pads[0][field];
+    }, field);
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(value).toBe(255);
+  }
+  await page.evaluate(() => (window as any).touchOwnership.controls.setPrompts(['VEHICLE_LOOKLEFT', 'VEHICLE_LOOKRIGHT'], 'lowrider'));
+  for (const name of ['Gas', 'Steer left', 'Fire', 'Sprint', '◀ Look', 'Look ▶']) await expect(button(name)).toBeHidden();
+  for (const name of ['Hydraulics', 'Exit']) await expect(button(name)).toBeVisible();
+  await page.evaluate(() => (window as any).touchOwnership.controls.setPrompts(['VEHICLE_LOOKLEFT', 'VEHICLE_LOOKRIGHT']));
+  for (const name of ['Gas', 'Brake', 'Hydraulics', '◀ Look', 'Look ▶']) await expect(button(name)).toBeVisible();
+  await expect(button('Sprint')).toBeHidden();
+});

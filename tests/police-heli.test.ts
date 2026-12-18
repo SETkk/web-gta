@@ -3,7 +3,7 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { applyGravityAndAirResistance, heliFlyingControl, type FlyingBody } from '../src/simulation/nativeFlyingControl';
 import { WorldPolice } from '../src/simulation/WorldPolice';
 import { NativeWanted } from '../src/simulation/nativeWanted';
-import { heliHeading, heliOrbitPoint, helisRequired, policeHeliInputs, rappelWindow, HELI_HOVER_HEIGHT, HELI_ORBIT_RADIUS } from '../src/simulation/policeHeli';
+import { heliOrbitPoint, helisRequired, policeHeliInputs, rappelWindow, HELI_HOVER_HEIGHT, HELI_ORBIT_RADIUS } from '../src/simulation/policeHeli';
 
 test('heli backup follows the native star schedule', () => {
   expect(helisRequired(0)).toBe(0);

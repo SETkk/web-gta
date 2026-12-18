@@ -100,7 +100,7 @@ describe('the tasks a script gives a ped',()=>{
   expect(scriptedPedOrder({kind:'smartFleePoint',x:1,y:2,z:3,radius:40,time:8000},world({})))
    .toEqual({kind:'smartFlee',from:{x:1,y:2},safe:40,seconds:8});
   expect(scriptedPedOrder({kind:'smartFleePed',threat:3,radius:25,time:-1},world({3:{x:9,y:9,z:0}})))
-   .toEqual({kind:'smartFlee',from:{x:9,y:9},safe:25,seconds:Infinity});
+   .toEqual({kind:'smartFlee',threat:3,from:{x:9,y:9},safe:25,seconds:Infinity});
   expect(scriptedPedOrder({kind:'smartFleePed',threat:3,radius:25,time:1000},world({}))).toBeUndefined();
  });
 

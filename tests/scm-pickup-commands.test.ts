@@ -1,6 +1,6 @@
 import {describe,expect,test} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {ScmThread,UnsupportedScmCommand,type ScmThreadHost,type ScmWorldCommands} from '../src/engine/ScmThread';
+import {ScmThread,type ScmThreadHost,type ScmWorldCommands} from '../src/engine/ScmThread';
 import {ScmGameState} from '../src/engine/ScmGameState';
 import {PICKUP_TYPE,readInitialPickups} from '../src/assets/scmPickups';
 import {readScmHeader,decodeScmInstructions} from '../src/assets/scm';

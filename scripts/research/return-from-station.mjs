@@ -65,7 +65,7 @@ async function reachStation(page){
   const g=window.__game,r=g.missionForProfiling().runtime;
   return !g.bikeMount().active&&!r.playerOnAMission()&&!r.game.alreadyRunningAMissionScript;
  });
- await tap('Enter');
+ await tap('Exit');
  await page.waitForFunction(()=>{
   const g=window.__game;
   return !g.bikeMount().active&&!g.fleet().occupiedBike&&g.sim.player.grounded;

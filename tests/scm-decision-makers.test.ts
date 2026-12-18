@@ -29,6 +29,22 @@ function run(game:ScmGameState,missionCleanup:boolean,...instructions:number[][]
 }
 
 describe('the decision makers a script loads',()=>{
+ test('only missing mission tables use the on-foot threat fallback, up to a script edit or release',()=>{
+  const script=new Uint8Array(readFileSync('public/play/world/files/scripts/main.scm'));
+  const mission=new ScmMission(script,{infoLabels:['TEST'],population:[]} as any,{} as any);
+  const {game,world}=mission.runtime;
+  const dm=game.decisionMakers;
+  const tough=dm.load(2,true),slot=dm.actualIndex(tough);
+  expect(mission.scriptDecisionFallback(slot,EVENT.acquaintancePedHate,RELATIONSHIP.threat)).toBe(TASK.killPedOnFoot);
+  expect(mission.scriptDecisionFallback(slot,EVENT.shotFired,RELATIONSHIP.threat)).toBe(TASK.killPedOnFoot);
+  expect(mission.scriptDecisionFallback(slot,EVENT.shotFired,RELATIONSHIP.friend)).toBe(TASK.none);
+  expect(mission.scriptDecisionFallback(slot,EVENT.vehicleDied,RELATIONSHIP.threat)).toBeUndefined();
+  world!.addPedDecisionMakerEventResponse!(tough,EVENT.shotFired,TASK.smartFleeEntity,{respect:100,hate:100,like:100,dislike:100},false,true);
+  expect(mission.scriptDecisionFallback(slot,EVENT.shotFired,RELATIONSHIP.threat)).toBeUndefined();
+  dm.remove(tough);
+  expect(dm.actualIndex(dm.load(3,true))).toBe(slot);
+  expect(mission.scriptDecisionFallback(slot,EVENT.acquaintancePedHate,RELATIONSHIP.threat)).toBeUndefined();
+ });
  test('loaded mission decisions use the matching file and give each loaded slot its own edits',()=>{
   const script=new Uint8Array(readFileSync('public/play/world/files/scripts/main.scm'));
   const empty=readDecisionMaker(readFileSync('public/play/world/files/data/decision/allowed/m_empty.ped','utf8'));

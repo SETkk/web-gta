@@ -236,7 +236,7 @@ function locateCharVehicle(threeDimensional:boolean,gates:{car:boolean;foot:bool
 }
 /** eVehicleAppearance, which IsPedInVehicleOfAppearance compares against. */
 /** eWeaponType's two wildcards and the unidentified type the damage question treats as none. */
-const WEAPON_UNIDENTIFIED=55,WEAPON_ANYMELEE=56,WEAPON_ANYWEAPON=57;
+const WEAPON_ANYMELEE=56,WEAPON_ANYWEAPON=57;
 /** CDarkel::CheckDamagedWeaponType: the melee weapons (WEAPON_UNARMED to WEAPON_CANE) for WEAPON_ANYMELEE; for
  * WEAPON_ANYWEAPON those, every weapon a ped carries up to WEAPON_INFRARED, WEAPON_EXPLOSION and WEAPON_UZI_DRIVEBY, but
  * not the parachute, a ram, a run over, drowning or a fall. No damage (-1) is never a match. */

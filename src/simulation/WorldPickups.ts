@@ -4,7 +4,7 @@ import {nativeAmbientState} from '../assets/nativeMaterial';
 import {openStaticWorld} from '../assets/staticWorldArchive';
 import {ModelReadCache,readModel} from '../assets/readModel';
 import {modelObject} from '../assets/ModelObjects';
-import {INTERIOR_HEIGHT,PICKUP_SLOTS,PICKUP_TYPE,clearedByArea,assetRevenueKey,propertyKey,type ScmPickup} from '../assets/pickupTypes';
+import {PICKUP_SLOTS,PICKUP_TYPE,clearedByArea,assetRevenueKey,propertyKey,type ScmPickup} from '../assets/pickupTypes';
 export {PICKUP_SLOTS} from '../assets/pickupTypes';
 import {nativePickupCoordinate} from '../assets/nativePickupPosition';
 import type {Simulation} from './Simulation';
@@ -210,12 +210,17 @@ export class WorldPickups {
   * script handle for an already collected location. */
  generate(pickup:ScmPickup,timeoutSeconds=300){
   const {category}=pickup;
-  if(pickup.section==='script'&&(category==='snapshot'||category==='horseshoe'||category==='oyster'||category==='info'||category==='armour')){
+  // Street weapons can appear in both the startup scan and the live script.
+  // Link only regenerating locations. Temporary drops still get their own slots.
+  const streetWeapon=category==='weapon'&&regenerationSeconds(pickup.type,category)!==undefined;
+  if(pickup.section==='script'&&(streetWeapon||category==='snapshot'||category==='horseshoe'||category==='oyster'||category==='info'||category==='armour')){
    const initial=this.states.find(({pickup:site})=>site.section!=='script'&&site.category===category&&
     site.type===pickup.type&&site.modelId===pickup.modelId&&site.position.every((coordinate,axis)=>coordinate===pickup.position[axis]));
    if(initial&&!initial.scriptPlacement){
     if(this.collected.has(initial.pickup.id))return false;
-    initial.scriptPlacement=pickup;initial.disabled=false;initial.regenerateAt=0;
+    initial.scriptPlacement=pickup;
+    // The live handle may arrive after the first collection. Keep that cooldown.
+    if(!streetWeapon||initial.regenerateAt===Infinity){initial.disabled=false;initial.regenerateAt=0;}
     return;
    }
   }
@@ -385,26 +390,7 @@ export class WorldPickups {
    }
    case 'weapon':{
     const weapon=host.weaponForModel(pickup.model,pickup.modelId);if(weapon===undefined)return;
-    // CPickup::Update: a weapon of a slot that holds another one (with ammo, or a shotgun, SMG or rifle slot, which
-    // are exchangeable) is not simply taken: the player stands on it (PlayerOnWeaponPickup), an exchangeable slot's
-    // weapon takes the pickup's ammo (ExtractAmmoFromPickup) at once, the PU_CF1 help shows once unless he aims, and
-    // the collect press (CollectPickupBuffer) is what takes the weapon. Unarmed, or over an empty weapon of another
-    // slot, it is taken as any pickup.
-    const held=host.heldInSlot?.(weapon);
-    if(held&&held.weapon!==weapon){
-     const exchangeable=held.slot>=3&&held.slot<=5;
-     if(held.weapon!==0&&(held.ammo!==0||exchangeable)){
-      this.playerOnWeaponPickup=6;
-      if(exchangeable&&[PICKUP_TYPE.onceTimeout,PICKUP_TYPE.once,PICKUP_TYPE.onStreet,PICKUP_TYPE.onceForMission].includes(pickup.type as 3|4|2|22))this.extractAmmo(state,weapon);
-      if(host.canPickUpWeapon?.(weapon)===false)return;
-      if(!host.targeting?.()&&!state.helpShown){state.helpShown=true;host.onNotice?.(pickup,gxtHudText(gxtText('PU_CF1','Press ~k~~PED_ANSWER_PHONE~ to collect the weapon.')));}
-      if(!this.collectBuffer)return;
-     }else if(host.canPickUpWeapon?.(weapon)===false){this.playerOnWeaponPickup=6;return;}
-    }else if(host.canPickUpWeapon?.(weapon)===false)return;
-    // The type branches then ask DoesPlayerWantNewWeapon(type, false): refused, a street pickup stays as it is and a
-    // timed or mission one is emptied into the slot's weapon (ExtractAmmoFromPickup) and stays.
-    if(host.wantsNewWeapon?.(weapon)===false&&[PICKUP_TYPE.onStreet,PICKUP_TYPE.onStreetSlow,PICKUP_TYPE.onceTimeout,PICKUP_TYPE.onceTimeoutSlow,PICKUP_TYPE.onceForMission].includes(pickup.type as 2|15|4|5|22)){
-     if(pickup.type!==PICKUP_TYPE.onStreet&&pickup.type!==PICKUP_TYPE.onStreetSlow)this.extractAmmo(state,weapon);return;}
+    if(!this.canTakeWeapon(weapon,pickup.type,state,()=>this.extractAmmo(state,weapon),text=>host.onNotice?.(pickup,text)))return;
     if(!host.giveWeapon(weapon,pickup.ammo||(state.empty?0:AMMO_ON_STREET[weapon])))return;break;
    }
     // PSAVE1 recreates the disc. Keep one attempt per physical contact, including across pickup instances.
@@ -475,25 +461,35 @@ export class WorldPickups {
    else this.host.grantAmmo?.(weapon,AMMO_ON_STREET[weapon]);
    state.empty=true;state.pickup={...pickup,ammo:0};
   }
-  /** CPickup::Update's weapon gate for a PICKUP_ONCE_TIMEOUT pickup kept elsewhere (a dead ped's dropped gun): the same
-   * stand-on-it, extract-into-an-exchangeable-slot, PU_CF1-once and collect-press rules as a script pickup, sharing
-   * the collect buffer and PlayerOnWeaponPickup. 'take' hands the weapon over with `drop.ammo` (the street amount when
-   * that is 0 and the drop was never emptied); 'wait' leaves it lying, emptied into the slot's weapon where the rules
-   * say so. */
-  gateWeapon(weapon:number,drop:{ammo:number;empty?:boolean;helpShown?:boolean},notice?:(text:string)=>void):'take'|'wait'{
+  // Script pickups and dropped weapons share the exchange prompt and collect buffer.
+  // Exchangeable slots can receive ammo even before the player confirms the swap.
+  private canTakeWeapon(weapon:number,type:ScmPickup['type'],state:{helpShown?:boolean},extract:()=>void,notice?: (text:string)=>void){
    const host=this.host,held=host.heldInSlot?.(weapon);
-   const extract=()=>{if(drop.ammo)host.grantAmmo?.(weapon,drop.ammo);else if(drop.empty)return;else host.grantAmmo?.(weapon,AMMO_ON_STREET[weapon]);drop.ammo=0;drop.empty=true;};
    if(held&&held.weapon!==weapon){
     const exchangeable=held.slot>=3&&held.slot<=5;
     if(held.weapon!==0&&(held.ammo!==0||exchangeable)){
      this.playerOnWeaponPickup=6;
-     if(exchangeable)extract();
-     if(host.canPickUpWeapon?.(weapon)===false)return 'wait';
-     if(!host.targeting?.()&&!drop.helpShown){drop.helpShown=true;notice?.(gxtHudText(gxtText('PU_CF1','Press ~k~~PED_ANSWER_PHONE~ to collect the weapon.')));}
-     if(!this.collectBuffer)return 'wait';
-    }else if(host.canPickUpWeapon?.(weapon)===false){this.playerOnWeaponPickup=6;return 'wait';}
-   }else if(host.canPickUpWeapon?.(weapon)===false)return 'wait';
-   if(host.wantsNewWeapon?.(weapon)===false){extract();return 'wait';}
+     if(exchangeable&&(type===PICKUP_TYPE.once||type===PICKUP_TYPE.onceTimeout||type===PICKUP_TYPE.onStreet||type===PICKUP_TYPE.onceForMission))extract();
+     if(host.canPickUpWeapon?.(weapon)===false)return false;
+     if(!host.targeting?.()&&!state.helpShown){state.helpShown=true;notice?.(gxtHudText(gxtText('PU_CF1','Press ~k~~PED_ANSWER_PHONE~ to collect the weapon.')));}
+     if(!this.collectBuffer)return false;
+    }else if(host.canPickUpWeapon?.(weapon)===false){this.playerOnWeaponPickup=6;return false;}
+   }else if(host.canPickUpWeapon?.(weapon)===false)return false;
+   // A refused street pickup stays intact. Timed and mission pickups give up their remaining ammo.
+   if(host.wantsNewWeapon?.(weapon)===false){
+    if(type===PICKUP_TYPE.onStreet||type===PICKUP_TYPE.onStreetSlow)return false;
+    if(type===PICKUP_TYPE.onceTimeout||type===PICKUP_TYPE.onceTimeoutSlow||type===PICKUP_TYPE.onceForMission){extract();return false;}
+   }
+   return true;
+  }
+  /** Dead pedestrians leave a PICKUP_ONCE_TIMEOUT outside the script pickup pool. */
+  gateWeapon(weapon:number,drop:{ammo:number;empty?:boolean;helpShown?:boolean},notice?:(text:string)=>void):'take'|'wait'{
+   const extract=()=>{
+    if(drop.empty&&!drop.ammo)return;
+    this.host.grantAmmo?.(weapon,drop.ammo||AMMO_ON_STREET[weapon]);
+    drop.ammo=0;drop.empty=true;
+   };
+   if(!this.canTakeWeapon(weapon,PICKUP_TYPE.onceTimeout,drop,extract,notice))return 'wait';
    if(!drop.ammo&&!drop.empty)drop.ammo=AMMO_ON_STREET[weapon]??0;
    return 'take';
   }

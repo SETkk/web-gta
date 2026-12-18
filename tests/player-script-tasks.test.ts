@@ -153,6 +153,11 @@ test('a clip plays once and the task ends with it; clearing drops it',async()=>{
  tasks.give({kind:'playAnim',file:'PED',name:'IDLE_chat',loop:true,keepLastFrame:false,seconds:Infinity},b);
  tasks.step(1/30,b);expect(reaction).toBe('idle_chat');
  tasks.clear(b);expect(reaction).toBeUndefined();expect(tasks.active).toBe(false);
+ // The seat animation must also leave the view when it has already started.
+ tasks.give({kind:'playAnim',file:'PED',name:'SIT_RELAXED',loop:true,keepLastFrame:true,seconds:Infinity},{...b,onFoot:false});
+ tasks.step(1/30,{...b,onFoot:false});expect(reaction).toBe('sit_relaxed');
+ expect(tasks.step(1/30,b)).toBeUndefined();
+ expect(reaction).toBeUndefined();expect(tasks.active).toBe(false);
  // A looped clip goes when the script gives him his next task (CTaskSimpleAnim::MakeAbortable on the command event).
  tasks.give({kind:'playAnim',file:'PED',name:'IDLE_chat',loop:true,keepLastFrame:false,seconds:Infinity},b);
  tasks.step(1/30,b);expect(reaction).toBe('idle_chat');
@@ -412,4 +417,64 @@ test('returning the pad releases the placement hold after a shop exit, preservin
  tasks.give({kind:'standStill',seconds:1},b);
  tasks.resumeControl(b);
  expect(tasks.step(.1,b)).toEqual({kind:'hold'});
+});
+
+test('a control handoff releases the direct scene handbrake once, preserving short stops and sequences',()=>{
+ let ends=0;
+ const tasks=new PlayerScriptTasks({...world,startCarTask:()=>true,carTaskRunning:()=>true,endCarTask:()=>{ends++;}});
+ const b={...body(),onFoot:false},brake={kind:'carTempAction',vehicle:59,action:6,seconds:2000} as const;
+ tasks.give(brake,b);
+ tasks.step(.02,b);
+ expect(tasks.active).toBe(true);
+ tasks.resumeControl(b);
+ tasks.resumeControl(b);
+ expect(tasks.active).toBe(false);
+ expect(ends).toBe(1);
+ tasks.give(brake,b);
+ tasks.resumeControl(b);
+ expect(tasks.active).toBe(false);
+ expect(ends).toBe(1);
+ for(const order of [{...brake,seconds:.6},{...brake,action:3}]){
+  tasks.give(order,b);
+  tasks.step(.02,b);
+  tasks.resumeControl(b);
+  expect(tasks.active).toBe(true);
+ }
+ tasks.giveSequence([brake],false,b);
+ tasks.step(.02,b);
+ tasks.resumeControl(b);
+ expect(tasks.progress).toBe(0);
+});
+
+test('getting out ends a seated loop even while the clip is loading, without taking away on-foot loops',()=>{
+ const tasks=new PlayerScriptTasks(world),b=body();
+ const loop={kind:'playAnim',file:'LOWRIDER',name:'SIT_RELAXED',loop:true,keepLastFrame:true,seconds:Infinity} as const;
+ tasks.give(loop,{...b,onFoot:false});
+ expect(tasks.step(.1,{...b,onFoot:false})).toEqual({kind:'hold'});
+ expect(tasks.step(.1,b)).toBeUndefined();
+ expect(tasks.active).toBe(false);
+ expect(tasks.animation).toBeUndefined();
+ tasks.give(loop,b);
+ expect(tasks.step(.1,b)).toEqual({kind:'hold'});
+ expect(tasks.active).toBe(true);
+});
+
+test('a blocked driver approach cannot discard the timed seat fallback or advance to the seated pose',()=>{
+ let state:'none'|'entering'|'seated'='none',tries=0;
+ const seated:number[]=[];
+ const tasks=new PlayerScriptTasks({...world,carState:()=>state,
+  enterCar:()=>{tries++;state='entering';return true;},driverApproachBlocked:()=>true,
+  warpIntoCar:v=>{state='seated';seated.push(v);}});
+ tasks.giveSequence([{kind:'enterCar',vehicle:9,seat:'driver',seconds:10},
+  {kind:'playAnim',file:'CAR',name:'SIT_RELAXED',loop:false,keepLastFrame:true,seconds:Infinity}],false,body());
+ tasks.step(.05,body());
+ state='none';
+ tasks.step(2,body());
+ expect(tasks.progress).toBe(0);
+ expect(tries).toBe(2);
+ expect(seated).toEqual([]);
+ tasks.step(7.9,body());
+ expect(seated).toEqual([]);
+ tasks.step(.2,body());
+ expect(seated).toEqual([9]);expect(tasks.progress).toBe(1);
 });

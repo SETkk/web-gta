@@ -1,6 +1,6 @@
 /** Installs the local asset tools before Hud binds its menu buttons. */
 export function mountDeveloperMenu(menu: HTMLElement) {
-  menu.querySelector('.menu-options')?.insertAdjacentHTML('beforeend', '<button id="lighting">Lighting</button>');
+  menu.querySelector('.menu-options:not(#campaign-actions)')?.insertAdjacentHTML('beforeend', '<button id="lighting">Lighting</button>');
   menu.querySelector('.menu-workshop')?.insertAdjacentHTML('beforebegin', `
     <a id="character-workshop" target="_blank" rel="noopener" hidden>Open character workshop for this session</a>
   `);

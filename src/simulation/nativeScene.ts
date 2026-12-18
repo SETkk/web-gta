@@ -1,5 +1,5 @@
 import {registerSwingDoor,stepDoorHinge,type DoorHinge} from './doorHinge';
-import {SWING_DOOR_SOLVER_GROUPS} from './solverGroups';
+import {DOOR_FRAME_SOLVER_GROUPS,SWING_DOOR_SOLVER_GROUPS} from './solverGroups';
 import {nativeAmbientState,type NativeAmbientState} from '../assets/nativeMaterial';
 import {nativeGrassWind,type NativeGrassWindState} from '../world/nativeGrassWind';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -397,6 +397,21 @@ function buildNativeScene(world:RAPIER.World,scene:Scene,parts:ScenePart[],optio
         swingDoors.set(object,{startAngle:0,moving:false,open:false});
         moving.set(object,{part,placement,handle,local:rotationOnly(parts[part].placements[placement])});
       });
+    }
+    // Some jambs use a box at the hinge instead of triangles. The panel
+    // overlaps that box even at rest. Keep it solid for everyone else.
+    if(swingDoors.size){
+      const pivots=Array.from(swingDoors.keys(),door=>door.body.translation());
+      const hinge=new RAPIER.Ball(.08);
+      for(const [handle,source] of sources){
+        if(source.source.kind!=='box')continue;
+        const box=world.getCollider(handle);
+        if(!box?.parent()?.isFixed())continue;
+        const centre=box.translation();
+        if(pivots.some(p=>Math.hypot(p.x-centre.x,p.z-centre.z)<.3&&
+          Math.abs(p.y-centre.y)<2&&box.intersectsShape(hinge,{x:p.x,y:centre.y,z:p.z},{x:0,y:0,z:0,w:1})))
+          box.setSolverGroups(DOOR_FRAME_SOLVER_GROUPS);
+      }
     }
     for(const [handle,source] of sources)if(!source.procedural){const owner=placementOf.get(handle);source.entityKind=(owner&&parts[owner.part].nativeEntityKind)??placedEntityKind(source.modelName,definitions);}
   };

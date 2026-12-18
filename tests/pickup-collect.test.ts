@@ -233,3 +233,22 @@ test('a scripted street location and its initial placement share one cooldown',(
   expect(pickups.collected.size).toBe(0);
  }finally{pickups.dispose();sim.dispose();}
 });
+
+test.each([2,15])('the map and live script give one weapon per street cooldown (type %i)',type=>{
+ const site=gun({id:'346:2538,-1630,14',position:[2538,-1630,14],type,ammo:35});
+ const {sim,pickups,given}=setup({weapon:0,ammo:0});
+ try{
+  pickups.setPickups([site]);
+  pickups.generate({...site,id:'script:231',section:'script'},Infinity);
+  sim.player.position=at(site);
+  for(let i=0;i<12;i++)pickups.step(1/30);
+  expect(given).toEqual([[22,35]]);
+  sim.player.position={x:2515,y:14,z:1630};pickups.step(37);
+  sim.player.position=at(site);pickups.step(1/30);
+  expect(given).toEqual([[22,35],[22,35]]);
+  pickups.removeGenerated('script:231');
+  sim.player.position={x:2515,y:14,z:1630};pickups.step(37);
+  sim.player.position=at(site);pickups.step(1/30);
+  expect(given).toHaveLength(2);
+ }finally{pickups.dispose();sim.dispose();}
+});

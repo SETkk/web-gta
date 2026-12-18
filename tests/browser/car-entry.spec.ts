@@ -281,3 +281,107 @@ test('a creeping NPC car CJ jacks stops at the door and stays put through the pu
  expect(result.at.pullout.speed).toBeLessThan(.5);
  await page.evaluate(()=>(window as any).__entry.dispose());expect(errors).toEqual([]);
 });
+
+for(const [x,z] of [[0,0],[3,1],[2,-2]]){
+test(`walk around a protected passenger to the empty driver seat from offset ${x}, ${z}`,async({page})=>{
+ await page.goto('/models.html');
+ await page.evaluate(`(${harness.toString()})().then(h=>{window.__entry=h;})`);
+ const result=await page.evaluate(([x,z])=>{
+  const {car,entry,reset,step}=(window as any).__entry;
+  const door=car.worldPoint(entry.doorPoint(car,'right'));
+  reset(door.x+x,door.z+z);
+  let dragged=false;
+  entry.onPassengerDragged=()=>{dragged=true;};
+  const ordinary=entry.entrySide(car);
+  entry.frontPassengerOf=()=>({cantBeDraggedOut:true});
+  const room=entry.room;
+  entry.room=(_:unknown,side:string)=>side==='right';
+  const blocked=entry.entrySide(car)??null;
+  entry.room=room;
+  entry.enter(car);
+  for(let i=0;i<720&&entry.active&&!entry.seated;i++)step();
+  return {ordinary,blocked,dragged,side:entry.side,seated:entry.seated,reason:entry.cancelReason};
+ },[x,z]);
+ expect(result).toMatchObject({ordinary:'right',blocked:null,dragged:false,side:'left',seated:true});
+});
+}
+
+test('a curb beside the driver door allows entry with a protected passenger, a wall still blocks it',async({page})=>{
+ await page.goto('/models.html');
+ await page.evaluate(`(${harness.toString()})().then(h=>{window.__entry=h;})`);
+ const result=await page.evaluate(async()=>{
+  const path='/tests/fixtures/native-render-dependencies.ts';
+  const {RAPIER}=await import(path);
+  const {car,entry,sim,reset}=(window as any).__entry;
+  const door=car.worldPoint(entry.doorPoint(car,'left'));
+  reset(door.x-1,door.z);
+  entry.frontPassengerOf=()=>({cantBeDraggedOut:true});
+  const probe=(height:number)=>{
+   // The ground ray lands on the street, with the curb starting 5 cm to its left.
+   sim.world.createCollider(RAPIER.ColliderDesc.cuboid(.25,height/2,.5).setTranslation(door.x-.3,height/2,door.z));
+   sim.world.step();
+   return entry.entrySide(car)??null;
+  };
+  return [probe(.17),probe(2)];
+ });
+ expect(result).toEqual(['left',null]);
+});
+
+test('a locked door reports one refusal after the handle animation and returns control',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/models.html');
+ await page.evaluate(`(${harness.toString()})().then(h=>{window.__entry=h;})`);
+ const result=await page.evaluate(()=>{
+  const {car,entry,sim,reset,step,dispose}=(window as any).__entry;
+  const door=car.worldPoint(entry.doorPoint(car,'left'));
+  reset(door.x-.25,door.z);
+  sim.world.step();
+  sim.player.grounded=true;
+  car.locked=true;
+  const messages:string[]=[];
+  entry.onLocked=(text:string)=>messages.push(text);
+  entry.enter(car);
+  let pulling=false;
+  for(let i=0;i<320;i++){
+   if(entry.phase==='locked')pulling=true;
+   step();
+  }
+  const state={pulling,messages,active:entry.active,occupied:car.occupied,collider:sim.playerCollider.isEnabled()};
+  dispose();
+  return state;
+ });
+ expect(result).toEqual({pulling:true,messages:['This car is locked.'],active:false,occupied:false,collider:true});
+});
+
+test('a scripted driver blocked on the way to a clear seat keeps the original ten-second deadline',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/models.html');
+ await page.evaluate(`(${harness.toString()})().then(h=>{window.__entry=h;})`);
+ const result=await page.evaluate(async()=>{
+  const dependencies='/tests/fixtures/native-render-dependencies.ts',tasksPath='/src/simulation/playerScriptTasks.ts';
+  const {RAPIER}=await import(dependencies),{PlayerScriptTasks}=await import(tasksPath);
+  const {car,entry,sim,reset,step,dispose}=(window as any).__entry;
+  const door=car.worldPoint(entry.doorPoint(car,'left'));
+  reset(door.x-4,door.z);
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(.15,1,5).setTranslation(door.x-2,1,door.z));
+  sim.world.step();
+  sim.player.grounded=true;
+  let blocked=0,frame=0,seatedAt=-1;
+  const tasks=new PlayerScriptTasks({
+   carState:()=>entry.seated?'seated':entry.active?'entering':'none',
+   enterCar:()=>entry.enter(car),
+   driverApproachBlocked:()=>{if(entry.cancelReason!=='blocked')return false;blocked++;return true;},
+   warpIntoCar:()=>{seatedAt=frame;entry.cancel();entry.warpIn(car);}
+  });
+  const body={...sim.player,onFoot:true};
+  tasks.give({kind:'enterCar',seat:'driver',vehicle:1,seconds:10},body);
+  for(;frame<660&&tasks.active;frame++){tasks.step(1/60,body);step();}
+  const outcome={blocked,seatedAt,seated:entry.seated,occupied:car.occupied,active:tasks.active};
+  dispose();
+  return outcome;
+ });
+ expect(result.blocked).toBeGreaterThan(0);
+ expect(result.seatedAt).toBeGreaterThanOrEqual(600);
+ expect(result.seatedAt).toBeLessThanOrEqual(601);
+ expect(result).toMatchObject({seated:true,occupied:true,active:false});
+});

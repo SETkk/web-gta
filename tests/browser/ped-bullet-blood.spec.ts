@@ -17,7 +17,7 @@ test('native blood particles use post-hit health, head/shotgun scaling and disti
   },c.weapon);
   await page.waitForFunction(id=>{const w=(window as any).__game.weapons();return w.inventory.selected===id&&w.ready;},c.weapon,{timeout:45000});
   results.push(await page.evaluate(({handle,c})=>{
-   const g=(window as any).__game,m=g.missionForProfiling(),host=m.runtime.world,w=g.weapons(),p=m.peds.entity(handle),q=p.actor.player.position;
+   const g=(window as any).__game,m=g.missionForProfiling(),host=m.runtime.world,w=g.weapons(),p=m.peds.entity(handle);
    host.freezePedPosition(handle,true);host.setPedSuffersCriticalHits(handle,false);host.setPedHealth(handle,c.health);host.setPedProofs(handle,{bullet:c.proof,fire:false,explosion:false,collision:false,melee:false});
    const piece=c.head?9:3,spheres=p.view.hitSpheres().filter((s:any)=>s.piece===piece),axes=[{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-1},{x:0,y:-1,z:0},{x:0,y:1,z:0}],ray=spheres.flatMap((s:any)=>axes.map(direction=>({direction,source:{x:s.center.x-direction.x*6,y:s.center.y-direction.y*6,z:s.center.z-direction.z*6}}))).find((r:any)=>{const hit=w.ray(r.source,r.direction,12,g.sim.playerBody);return hit?.collider.handle===p.collider.handle&&hit.pedPiece===piece;});
    if(!ray)throw Error('No clear pedestrian bullet line');

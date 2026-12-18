@@ -83,13 +83,13 @@ test('the Enter icon follows the action when a nearer car is behind the player',
   pool.delete(bike);
   try{
    for(let i=0;i<30&&art()==='hud_bicycle';i++)await draw();
-   const before=art();
+   const before=art(),carName=button.getAttribute('aria-description');
    pool.add(bike);
    await draw();
-   return {before,after:art()};
+   return {before,after:art(),selected:g.touchEntryVehicle()===bike,carName,bikeName:button.getAttribute('aria-description')};
   }finally{if(!pool.has(bike))pool.add(bike);}
  },ids.bike);
- expect(afterSpawn).toEqual({before:'hud_car',after:'hud_bicycle'});
+ expect(afterSpawn).toEqual({before:'hud_car',after:'hud_bicycle',selected:true,carName:'Landstalker',bikeName:'BMX'});
  // A turn between prompt refreshes makes the car behind us win a new
  // search. Tap while the Enter widget still offers the bicycle.
  const shown=await enter.evaluate(button=>{

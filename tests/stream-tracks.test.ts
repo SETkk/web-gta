@@ -145,3 +145,17 @@ test('an older one-off stream failure does not evict a newer cached track',async
  expect((await tracks.load(183))?.buffer).toBe(installed?.buffer);
  expect(downloads).toBe(2);
 });
+
+test('a story retry refreshes a stale catalog and the previously missing audio file',async()=>{
+ const requests:[string,RequestCache|undefined][]=[];
+ const fetcher=(async(url:URL,init:RequestInit)=>{
+  requests.push([url.pathname,init.cache]);
+  if(url.pathname==='/streams.json')return Response.json(requests.length===1?{version:1,tracks:[]}:tuneManifest);
+  return new Response(tune.slice());
+ }) as typeof fetch;
+ const tracks=new StreamTracks('https://game.test/',fakeDecodedTune,fetcher);
+ expect(await tracks.loadBeatTrack(183)).toBeUndefined();
+ expect((await tracks.loadBeatTrack(183,true))?.buffer?.duration).toBe(9.14);
+ expect((await tracks.load(183))?.buffer.duration).toBe(9.14);
+ expect(requests.slice(1)).toEqual([['/streams.json','reload'],['/track-183.mp3','reload']]);
+});

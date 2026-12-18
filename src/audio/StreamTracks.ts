@@ -12,10 +12,10 @@ export class StreamTracks {
  private manifest?:Promise<StreamTrackManifest|undefined>;
  private tracks=new Map<number,Promise<StreamTrack|undefined>>();
  constructor(private base:string,private decode:(mp3:ArrayBuffer)=>Promise<AudioBuffer>,private fetcher:typeof fetch=(...a)=>fetch(...a)){}
- private async download(path:string){
+ private async download(path:string,fresh=false){
   const guard=stallGuard();
   try{
-   const response=await this.fetcher(new URL(path,this.base),{signal:guard.signal});
+   const response=await this.fetcher(new URL(path,this.base),{signal:guard.signal,cache:fresh?'reload':'default'});
    if(!response.ok||!response.body){
     void response.body?.cancel().catch(()=>{});
     throw new Error(`Audio stream ${path} unavailable (${response.status}).`);
@@ -23,9 +23,9 @@ export class StreamTracks {
    return await new Response(watchDownload(response.body,guard)).arrayBuffer();
   }finally{guard.done();}
  }
- private readManifest(){
-  if(this.manifest)return this.manifest;
-  const pending=this.download('streams.json').then(bytes=>{
+ private readManifest(fresh:boolean){
+  if(!fresh&&this.manifest)return this.manifest;
+  const pending=this.download('streams.json',fresh).then(bytes=>{
    const m=JSON.parse(new TextDecoder().decode(bytes)) as StreamTrackManifest;
    if(m?.version!==1||!Array.isArray(m.tracks))throw new Error('Invalid stream track manifest.');
    return m;
@@ -36,10 +36,10 @@ export class StreamTracks {
   return this.manifest=pending;
  }
  /** Rhythm games can keep their timing from the manifest when the audio file is unavailable. */
- loadBeatTrack(id:number):Promise<StreamTrack|undefined>{
-  let pending=this.tracks.get(id);
+ loadBeatTrack(id:number,fresh=false):Promise<StreamTrack|undefined>{
+  let pending=fresh?undefined:this.tracks.get(id);
   if(!pending){
-   pending=this.readManifest().then(async manifest=>{
+   pending=this.readManifest(fresh).then(async manifest=>{
     if(!manifest){
      if(this.tracks.get(id)===pending)this.tracks.delete(id);
      return undefined;
@@ -48,7 +48,7 @@ export class StreamTracks {
     if(!entry||entry.path!==`track-${id}.mp3`)return undefined;
     const beats=Array.isArray(entry.beats)?entry.beats:[];
     try{
-     const bytes=await this.download(entry.path);
+     const bytes=await this.download(entry.path,fresh);
      if(bytes.byteLength!==entry.bytes||hex(await crypto.subtle.digest('SHA-256',bytes))!==entry.sha256)throw new Error(`Stream track ${id} checksum mismatch.`);
      return {buffer:await decodeAudioWithDeadline(this.decode(bytes)),beats};
     }catch{

@@ -16,6 +16,7 @@ const SECTION_NAMES=['none','CarMods','CarPaintjobs','Furniture','Clothes','Hair
 const CHANGING_STATS=['fat','respect','sexy','health','stamina','calories'];
 const CHANGING_STAT_IDS=[21,66,80,335,22,245];
 const STAT={weaponBudget:13,fashionBudget:14,foodBudget:20,tattooBudget:30,hairdressingBudget:31,carModificationBudget:55,totalShoppingBudget:62,clothesRespect:66,appearance:80,mealsEaten:200} as const;
+export const STAT_TOTAL_SHOPPING_BUDGET=STAT.totalShoppingBudget;
 export const SHOPPING_STAT_IDS=Object.values(STAT);
 const WEAPON_FLOWERS=14,WEAPON_ARMOUR=48;
 /** gPriceMultipliers (0x8A6204) by eLevelName. Exe data the reference does not hold: a price is the same in

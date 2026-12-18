@@ -60,6 +60,12 @@ The procedural sandbox geometry, characters, cars, star field, city lights,
 synthetic ambience and third-party replacement audio are deleted. Native asset
 workshops and independent parser/physics fixtures remain development tools.
 
+## Android title menu
+
+The shipped menu uses 26 textures from the supplied Android 2.11.311 package. The four title panels, nine portraits, background map, mask, logo and menu icons live in `public/play/menu/`. The production build includes these textures in the offline cache. To rebuild them from the same package, run `node scripts/content/menu-art.mjs "/path/to/your.apk"` before starting Vite. The importer reads only the menu index and DXT database.
+
+The browser chooses a cover once per visit and cycles the portraits on submenu entry. Resume opens the only occupied slot directly or asks which save to load if several are available. The art comes from the package. Layout, input handling and profile order are browser implementations.
+
 ## Startup movies and music
 
 The [PC startup sequence](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/app/platform/win/WinMain.cpp#L195-L307) plays a logo and the [title movie](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/MenuManager.h#L410-L417) before the front end. Loading music starts separately when the game loads. The source checkout contains the player code. The [pinned mobile package](https://github.com/Google61/gta3sa.app/tree/67f70cb72eb207aeca650ea9e8c10b0e7dda166a) includes [menu textures](https://github.com/Google61/gta3sa.app/blob/67f70cb72eb207aeca650ea9e8c10b0e7dda166a/menu.txt), audio archives and splash images. Neither pinned tree contains the two standalone movies.

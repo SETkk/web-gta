@@ -50,7 +50,7 @@ test('exposed native bike drivers and pillions take direct body/head hits with c
   const rider=await page.evaluate(({vehicle,c})=>{const m=(window as any).__game.missionForProfiling(),v=m.vehicles.entity(vehicle);m.runtime.world.freezeVehiclePosition(vehicle,true);v.lean=.3;return m.peds.createInCar(4,'MALE01',vehicle,c.seat);},{vehicle,c});
   await page.waitForFunction(rider=>{const g=(window as any).__game,m=g.missionForProfiling(),r=m.peds.entity(rider);return !!r&&g.weapons().seatedPeds().some((t:any)=>t.rider===r&&t.hitSpheres?.()?.length===12);},rider,{timeout:45000});
   const result=await page.evaluate(async({vehicle,rider,c})=>{
-   const dep='/tests/fixtures/native-render-dependencies.ts',{THREE,RAPIER}=await import(/* @vite-ignore */ dep),g=(window as any).__game,m=g.missionForProfiling(),w=g.weapons(),v=m.vehicles.entity(vehicle),r=m.peds.entity(rider),target=w.seatedPeds().find((t:any)=>t.rider===r),spheres=target.hitSpheres();
+   const dep='/tests/fixtures/native-render-dependencies.ts',{RAPIER}=await import(/* @vite-ignore */ dep),g=(window as any).__game,m=g.missionForProfiling(),w=g.weapons(),v=m.vehicles.entity(vehicle),r=m.peds.entity(rider),target=w.seatedPeds().find((t:any)=>t.rider===r),spheres=target.hitSpheres();
    const body=spheres.find((s:any)=>s.piece===3),head=spheres.find((s:any)=>s.piece===9),direction={x:-1,y:0,z:0},source={x:body.center.x+8,y:body.center.y,z:body.center.z};
    const ray=w.ray(source,direction,20,g.sim.playerBody),direct=w.bikerHit(source,direction,ray?.timeOfImpact??20),ownExcluded=!w.bikerHit(source,direction,20,v);
    m.runtime.world.setPedHealth(rider,500);m.runtime.world.setPedSuffersCriticalHits(rider,true);
@@ -66,7 +66,7 @@ test('exposed native bike drivers and pillions take direct body/head hits with c
    if(c.model===481){
     const crowd=g.pedestrians(),id=await crowd.spawnOfficer('lapd1',22,{x:source.x,y:source.y-1.6,z:source.z},Math.PI/2),cop=crowd.people.find((p:any)=>p.id===id);
     if(!cop?.weapon)throw Error('Missing cop muzzle fixture');cop.mission=true;cop.gunAccuracy=100;
-    const before=r.health,eye={...cop.actor.player.position,y:cop.actor.player.position.y+1.6},aim={...body.center},offset=new THREE.Vector3(aim.x-eye.x,aim.y-eye.y,aim.z-eye.z);
+    const before=r.health,eye={...cop.actor.player.position,y:cop.actor.player.position.y+1.6},aim={...body.center};
     for(let i=0;i<180&&r.health===before;i++)crowd.stepPedGun(cop,cop.weapon,eye,aim,[],1/30,true);
     copHit=r.health<before;crowd.removeScripted(cop);
    }

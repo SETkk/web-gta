@@ -47,9 +47,9 @@ test('street recruits retain wound health on exit and NPC bullets kill seated re
  await page.evaluate(car=>(window as any).__game.missionForProfiling().runtime.world.freezeVehiclePosition(car,false),car);
  await page.waitForFunction(car=>(window as any).__game.missionForProfiling().vehicles.entity(car).car.body.isDynamic(),car);
  const fatal=await page.evaluate(async({car,copId,witness})=>{
-  const path='/tests/fixtures/native-render-dependencies.ts',{THREE}=await import(/* @vite-ignore */ path),g=(window as any).__game,m=g.missionForProfiling(),v=m.vehicles.entity(car),crowd=g.pedestrians(),cop=crowd.people.find((p:any)=>p.id===copId);
+  const g=(window as any).__game,m=g.missionForProfiling(),v=m.vehicles.entity(car),crowd=g.pedestrians(),cop=crowd.people.find((p:any)=>p.id===copId);
   if(!cop?.weapon)throw new Error('Missing native cop fixture');cop.gunAccuracy=100;
-  const target=g.weapons().seatedPeds().find((t:any)=>t.car===v&&t.kind==='passenger'&&t.seat===2),rider=target.rider,aim={...target.head,y:target.head.y+.1},eye={...cop.actor.player.position,y:cop.actor.player.position.y+1.6},offset=new THREE.Vector3(aim.x-eye.x,aim.y-eye.y,aim.z-eye.z);
+  const target=g.weapons().seatedPeds().find((t:any)=>t.car===v&&t.kind==='passenger'&&t.seat===2),rider=target.rider,aim={...target.head,y:target.head.y+.1},eye={...cop.actor.player.position,y:cop.actor.player.position.y+1.6};
   const before={health:v.health,kills:m.runtime.game.stats.get(120),recruits:m.runtime.game.stats.get(163)};
   let steps=0;
   for(;steps<180&&!rider.diedInSeat;steps++){

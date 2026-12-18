@@ -42,10 +42,17 @@ const pc=readGxt(await readFile(PC)),port=readGxt(ios);
 /** The port's gestures that these touch controls do not read. */
 const PORT_GESTURES=/double tap|swipe across|drag (?:your|the)|tap the (?:energy|power) bar|arcade joystick/i;
 const widgets=s=>[...s.matchAll(/~m~~([A-Za-z0-9_]+)~/g)].map(m=>m[1]),actions=s=>[...s.matchAll(/~k~~([A-Z0-9_]+)~/g)].map(m=>m[1]);
+// TALK_1 lists the positive reply first on touch and last on the keyboard.
+// Align both the training counts and the output with the touch sentence.
+function portOrder(name,hash,original){
+ const a=actions(original);
+ if(name==='MAIN'&&hash===2101453121&&a.join(',')==='CONVERSATION_NO,CONVERSATION_YES')a.reverse();
+ return a;
+}
 /** Each pair of strings with as many widgets as actions, read in order: how often each widget stands for each action. */
 const pairs=new Map(),pairings=(w,a)=>pairs.get(w)?.get(a)??0;
 for(const [name,table] of port)for(const [hash,text] of table){
- const w=widgets(text),a=actions(pc.get(name)?.get(hash)??'');
+ const w=widgets(text),a=portOrder(name,hash,pc.get(name)?.get(hash)??'');
  if(w.length&&w.length===a.length)w.forEach((widget,i)=>{const m=pairs.get(widget)??new Map();m.set(a[i],(m.get(a[i])??0)+1);pairs.set(widget,m);});
 }
 const out={};let kept=0,left=0;
@@ -56,7 +63,7 @@ for(const [name,table] of port)for(const [hash,text] of table){
  // mobile table describes browsing, but the installed script charges for
  // a haircut on this step. Keep the script's Buy warning in that case.
  if(PORT_GESTURES.test(text)||(/\bbuy\b/i.test(original)&&!(/\bbuy\b/i.test(text)))){left++;continue;}
- const a=actions(original);
+ const a=portOrder(name,hash,original);
  let chosen=w.length===a.length?w.map((widget,i)=>pairings(widget,a[i])>0?a[i]:undefined):[];
  if(w.length===a.length&&chosen.includes(undefined)){const rest=[...a];chosen=w.map(widget=>{
   let best=0,at=-1;rest.forEach((action,i)=>{if(pairings(widget,action)>best){best=pairings(widget,action);at=i;}});return at<0?undefined:rest.splice(at,1)[0];});}

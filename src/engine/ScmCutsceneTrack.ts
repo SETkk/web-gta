@@ -99,6 +99,12 @@ export class ScmCutsceneTrack {
  }
  /** PauseTrack: CheckForPause then holds the channel's frequency at zero, and with it the play time. */
  pause(pause:boolean){this.paused=pause;if(this.state==='playing')this.stream?.pause(pause);}
+ /** Cinematics wait for the actual sound. Rhythm games can still use
+  * silent timing data if a download fails. */
+ get preloadState(){
+  if(this.status===S0||this.status===S1)return 'loading';
+  return this.status===S2&&this.track?.silent?'unavailable':'ready';
+ }
  /** IsCutsceneTrackActive. */
  get active(){return this.status!==S8;}
  /** GetCutsceneTrackStatus: 1 loading, 2 loaded, 3 playing, 4 stopping, else 0. */
