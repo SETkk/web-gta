@@ -282,6 +282,7 @@ import {STAT as PICKUP_STAT,WorldPickups} from './simulation/WorldPickups';
 import {stopPlayerSwim,updatePlayerSwim} from './simulation/playerSwim';
 import {vehicleDestroyed} from './simulation/vehicleDestroyed';
 import {PLAYER_MOTION_CLIPS,playerMotionGroupToLoad} from './ped/playerMotionGroup';
+import {stylePlayerHair} from './assets/playerHair';
 import {PlayerAppearance,playerAppearance} from './assets/playerAppearance';
 import {addVehicleDirectionalLights,vehicleLightsStatus} from './simulation/nativeVehicleLights';
 import {nativeBikeBumperCamera} from './render/nativeBikeBumperCamera';
@@ -9445,17 +9446,17 @@ async function boot() {
                 return cutsceneBody.built;});
                async function buildCutsceneBody(body:NonNullable<typeof playerBody>){
                 const {ratios,hair,tank}=body.requested;
-                const [{readPlayerFiles},stylist]=await Promise.all([import('./assets/readPlayerFiles'),hair?import('./assets/playerHair'):undefined]);
+                const {readPlayerFiles}=await import('./assets/readPlayerFiles');
                 try{
                  const [{openStaticWorld},{readImgEntry}]=await Promise.all([import('./assets/staticWorldArchive'),import('./assets/img')]);
                  const world=await openStaticWorld(worldBase),entry=world.entry('csplay.dff');
                  const parts=['cs_head.dff','cs_hands.dff'].map(name=>world.manifest.resources.find(r=>r.path===`player/${name}`));
                  if(entry&&parts.every(r=>!!r)){
                   const files=[new File([await readImgEntry(world.file,entry)],'csplay.dff'),...await Promise.all(parts.map(async r=>new File([await world.resource(r!)],r!.path.slice('player/'.length))))];
-                  const built=await readPlayerFiles([...body.files,...files],ratios,'classic',true,tank);return stylist?stylist.stylePlayerHair(built,hair):built;}
+                  const built=await readPlayerFiles([...body.files,...files],ratios,'classic',true,tank);return hair?stylePlayerHair(built,hair):built;}
                 }catch(error){console.warn(`The cutscene player's body: ${String(error)}`);}
                 const built=await readPlayerFiles(body.files,ratios,'classic',false,tank);
-                return stylist?stylist.stylePlayerHair(built,hair):built;}
+                return hair?stylePlayerHair(built,hair):built;}
                // LoadCutSceneFile: the offset's scene (CStreaming::LoadScene) and the extra colour (StartExtraColour, or
                // StopExtraColour for a cutscene that names none).
                cutscenes.onTrack=track=>mission?.runtime.game.cutsceneTrack.preloadCutsceneTrack(track);

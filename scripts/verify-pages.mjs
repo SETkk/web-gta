@@ -32,6 +32,9 @@ async function verifyOfflineShell(){
   const workers=shellFiles.map(path=>path.match(/\/([^/]+)\.worker-[\w-]+\.js$/)?.[1]).filter(Boolean);
   expect(workers).toEqual(expect.arrayContaining(['staticWorld','sunTexture','worldBytes']));
   expect(workers).not.toContain('import');expect(workers).not.toContain('model');
+  // A long-running session without a controlling service worker must
+  // still reach the barber after the previous build rotates off Pages.
+  expect(shellFiles.some(path=>/\/playerHair-[\w-]+\.js$/.test(path)),'Hair styling ships with the client').toBe(false);
   const terrainWorker=shellFiles.find(path=>/\/staticWorld\.worker-[\w-]+\.js$/.test(path));
   const terrainWorkerHasPhysics=await shellPage.evaluate(async path=>{
    const cached=await caches.match(new URL(path,location.origin).href);

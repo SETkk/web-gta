@@ -1,4 +1,7 @@
 import {playerBodyRatios,type PlayerBodyRatios} from './blendPlayerBody';
+// Hair previews can first appear long after startup, across a Pages
+// deployment. Keep the stylist in the client that opened this session.
+import {stylePlayerHair} from './playerHair';
 import type {readPlayerFiles} from './readPlayerFiles';
 import {nativeUppercaseKey} from '../engine/nativeKeyGen';
 import {CLOTHES_TEXTURE,type ScmClothes} from '../engine/ScmClothes';
@@ -28,8 +31,6 @@ export class PlayerAppearance {
   this.requested=next;
   if(next.key===this.applied.key)return;
   try{
-   const hair=next.hair?await import('./playerHair'):undefined;
-   if(next!==this.requested)return;
    if(this.base?.key!==next.bodyKey){
     const load=import('./readPlayerFiles').then(m=>m.readPlayerFiles(this.files,next.ratios,'classic',false,next.tank));
     this.base={key:next.bodyKey,load};
@@ -37,7 +38,7 @@ export class PlayerAppearance {
    }
    const base=await this.base.load;
    if(next!==this.requested)return;
-   if(install(hair?hair.stylePlayerHair(base,next.hair):base,this.applied.bodyKey===next.bodyKey))this.applied=next;
+   if(install(next.hair?stylePlayerHair(base,next.hair):base,this.applied.bodyKey===next.bodyKey))this.applied=next;
   }finally{
    if(next===this.requested)this.requested=this.applied;
   }
