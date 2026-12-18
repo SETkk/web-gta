@@ -21,9 +21,11 @@ const distance=(a:FloorPoint,b:FloorPoint)=>Math.hypot(a.x-b.x,a.z-b.z);
 
 /** A local route for interiors without loaded path nodes. Probe just the cells reached by the search, using the
  * floor and the current collision scene so a path can take a doorway that the mission has just opened. */
-export function planInteriorPedRoute(world:InteriorRouteWorld,from:FloorPoint,to:FloorPoint):FloorPoint[]|undefined{
+export function planInteriorPedRoute(world:InteriorRouteWorld,from:FloorPoint,to:FloorPoint,localLimit?:number):FloorPoint[]|undefined{
  const direct=distance(from,to);
  if(!Number.isFinite(direct)||direct<=INTERIOR_ROUTE_POINT_RADIUS||world.clear(from,to))return undefined;
+ // Outdoor formation recovery runs during movement. Bound it to one coarse search.
+ if(localLimit!==undefined)return searchGrid(world,from,to,GRID_STEP*2,localLimit)??undefined;
  const fine=searchGrid(world,from,to,GRID_STEP,SEARCH_LIMIT);
  // A route through several rooms can reach the fine-grid budget before finding the passage. Try a coarser grid
  // in that case, with the same floor and capsule sweeps on every edge.

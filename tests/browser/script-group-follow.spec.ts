@@ -88,3 +88,31 @@ test('the always-follow order routes around the fence after the dealer meeting',
  },ped);
  await checkFenceApproach(page,ped);
 });
+
+// Return from the den in Cleaning the Hood. Hold CJ still on the road beyond dyn_mesh_2.
+for(const always of [false,true])test(`a follower routes around the yard fence with CJ stationary (always follow = ${always})`,async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
+ await endStoryMission(page);
+ const ped=await page.evaluate(()=>{
+  const m=(window as any).__game.missionForProfiling(),w=m.runtime.world;
+  w.setPedCoordinatesDontWarpGang(1,2189.85,-1676.97,-100);
+  return m.peds.create(8,'RYDER',{x:2178.68,y:-1675.8,z:14.4});
+ });
+ await page.waitForFunction(h=>!!(window as any).__game.missionForProfiling().peds.entity(h),ped,{timeout:30000});
+ await page.evaluate(({ped,always})=>{
+  const w=(window as any).__game.missionForProfiling().runtime.world;
+  w.forcePlayerGroupToAlwaysFollow(0,always);
+  w.setGroupMember(w.getPlayerGroup(),ped);
+ },{ped,always});
+ await expect.poll(()=>page.evaluate(h=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),w=m.runtime.world;
+  const a=w.pedPosition(h),b=w.pedPosition(1),p=m.peds.entity(h);
+  const collisions=Array.from({length:p.controller.numComputedCollisions()},(_,i)=>{
+   const hit=p.controller.computedCollision(i);
+   return {normal:hit?.normal1,model:g.terrainForProfiling()?.sources?.get(hit?.collider?.handle)?.modelName};
+  });
+  return Math.hypot(a.x-b.x,a.y-b.y)<5?'near':JSON.stringify({a,b,seek:p.seekRoute,collisions});
+ },ped),{timeout:12000}).toBe('near');
+});

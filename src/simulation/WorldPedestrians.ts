@@ -383,7 +383,7 @@ export interface Pedestrian {
  gunFight?:{shooting:boolean;lastAttack:number};
  /** CTaskComplexSeekEntity's TASK_COMPLEX_FOLLOW_NODE_ROUTE while it chases something on foot: the planned points, the
   * one it walks to, the target it was planned for and how long ago. */
- seekRoute?:{area:number;feetY:number;radius:number;points:{x:number;y:number;z:number}[];nodes:PathNode[];lastIsTarget:boolean;at:number;target:{x:number;y:number;z:number};age:number};
+ seekRoute?:{detourTried?:boolean;progress?:{x:number;z:number;age:number};area:number;feetY:number;radius:number;points:{x:number;y:number;z:number}[];nodes:PathNode[];lastIsTarget:boolean;at:number;target:{x:number;y:number;z:number};age:number};
  down:number; flee:number;fleeFrom?:{x:number;z:number};
  /** The clock at which this ped last started a stare, so one approach does not restart it every frame. */
  staredAt?:number;
@@ -4288,17 +4288,17 @@ export class WorldPedestrians {
   if(area!==0&&loaded)for(const [id,pathArea] of loaded)if(id>=64)areas.set(id,pathArea);
   const plan=planFollowNodeRoute({areas,clear:(from,to,maxHeightChange)=>this.wanderPathClear(from,to,maxHeightChange)},
    {x:feet.x,y:-feet.z,z:feet.y+PED_ORIGIN_HEIGHT},{x:target.x,y:-target.z,z:target.y},options);
-  const local=area!==0&&plan.nodes.length===0?this.interiorNodeRoute(feet,target):undefined;
+  const local=area!==0&&plan.nodes.length===0?this.localPedRoute(feet,target):undefined;
   if(local)return {points:local,nodes:plan.nodes,lastIsTarget:true,resumeAt:0,pointRadius:INTERIOR_ROUTE_POINT_RADIUS};
   return {points:plan.points.map(n=>({x:n.x,y:n.z,z:-n.y})),nodes:plan.nodes,lastIsTarget:plan.lastIsTarget,resumeAt:plan.resumeAt,pointRadius:FOLLOW_NODE_POINT_RADIUS};
  }
  private readonly pedRouteObstacle=(collider:RAPIER.Collider)=>
   (collider.parent()?.isFixed()??true)||this.isScriptObjectCollider?.(collider.handle)===true;
- private interiorNodeRoute(from:{x:number;y:number;z:number},target:{x:number;y:number;z:number}){
+ private localPedRoute(from:{x:number;y:number;z:number},target:{x:number;y:number;z:number},localLimit?:number){
   const to={...target,y:target.y-PED_ORIGIN_HEIGHT};
   const top=Math.max(from.y,to.y)+.3,bottom=Math.min(from.y,to.y)-.3;
   const floor=(x:number,z:number)=>this.verticalLine(x,-z,top,bottom);
-  return planInteriorPedRoute({floor,clear:(a,b)=>this.interiorPathClear(a,b,floor)},from,to)?.map(point=>({...point,y:point.y+PED_ORIGIN_HEIGHT}));
+  return planInteriorPedRoute({floor,clear:(a,b)=>this.interiorPathClear(a,b,floor)},from,to,localLimit)?.map(point=>({...point,y:point.y+PED_ORIGIN_HEIGHT}));
  }
  private interiorPathClear(a:{x:number;y:number;z:number},b:typeof a,floor:(x:number,z:number)=>number|undefined){
    const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,distance=Math.hypot(dx,dz);
@@ -6436,6 +6436,18 @@ export class WorldPedestrians {
    if(!r||floorChanged||shift>2||(r.age+=dt)>1&&(!keepUnchangedRoute||shift>.05||Math.abs(r.target.y-target.y)>.05)){
     r=p.seekRoute=replan(floorChanged?undefined:r);
    }
+   // A short outdoor seek can have no path nodes between the follower
+   // and its slot. If the direct leg stalls, try one grounded detour per
+   // route. A stationary leader must not force the same blocked leg forever.
+   if(keepWaypointDistance&&keepUnchangedRoute&&area===0&&!r.detourTried&&!r.nodes.length&&distance<=16){
+    const prev=r.progress;
+    if(!prev||Math.hypot(q.x-prev.x,q.z-prev.z)>.4)r.progress={x:q.x,z:q.z,age:r.age};
+    else if(r.age-prev.age>.7){
+     r.detourTried=true;
+     const points=this.localPedRoute(q,target,160);
+     if(points){r.points=points;r.at=0;r.radius=INTERIOR_ROUTE_POINT_RADIUS;r.lastIsTarget=true;}
+    }
+   }
    while(r.at<r.points.length-1&&Math.hypot(r.points[r.at].x-q.x,r.points[r.at].z-q.z)<r.radius)r.at++;
    if(r.at===r.points.length-1&&!r.lastIsTarget&&Math.hypot(r.points[r.at].x-q.x,r.points[r.at].z-q.z)<r.radius){r=p.seekRoute=replan(r);}
    const w=liveFinalPoint&&r.lastIsTarget&&r.at===r.points.length-1?target:r.points[r.at]??target;
@@ -7079,7 +7091,7 @@ export class WorldPedestrians {
       // blocked, including when a wall detour is keeping it moving short of its destination.
       if((p.blocked>.3||p.walkRound)&&!p.frozen&&this.clock>=(o.nextObstacleReplan??0)&&(p.areaCode??this.visibleArea?.()??0)!==0){
        o.nextObstacleReplan=this.clock+1;
-       const points=this.interiorNodeRoute(q,o.target);
+       const points=this.localPedRoute(q,o.target);
        if(points){
         Object.assign(o,{points,nodes:[],at:0,lastIsTarget:true,pointRadius:INTERIOR_ROUTE_POINT_RADIUS});
         o.corner=this.routeCorner(p,o);p.blocked=0;
