@@ -1222,6 +1222,7 @@ export class ScmMission {
   if(!this.cutscenePlays)return;
   const cutscene=this.runtime.game.cutscene,host=this.world.cutsceneState?.();
   if(!host||host.state==='failed'||host.state==='none'){
+   cutscene.playbackFailed('host-failed');
    this.cutscenePlays=false;this.world.clearCutscene?.();
    if(cutscene.status===CUTSCENE_LOADING)cutscene.loaded();else if(cutscene.running)cutscene.finish();
    return;
@@ -2661,8 +2662,12 @@ export class ScmMission {
     this.world.suspendForStreaming(Promise.all([animations,paths,models]).then(()=>{}));
     throw new ScmScenePending('requested models');
    },
-   loadCutscene:name=>{this.cutscenes.push(name);this.cutscenePlays=this.world.loadCutscene(name)===true;this.cutsceneOwner=this.cutscenePlays?this.runtime.currentThread:undefined;if(!this.cutscenePlays)this.runtime.game.cutscene.loaded();},
-   startCutscene:()=>{this.cutsceneThread=this.runtime.currentThread;if(!(this.cutscenePlays&&this.world.startCutscene?.()))this.runtime.game.cutscene.finish();},
+   loadCutscene:name=>{this.cutscenes.push(name);this.cutscenePlays=this.world.loadCutscene(name)===true;this.cutsceneOwner=this.cutscenePlays?this.runtime.currentThread:undefined;if(!this.cutscenePlays){
+    const scene=this.runtime.game.cutscene;scene.playbackFailed('unavailable');scene.loaded();
+   }},
+   startCutscene:()=>{this.cutsceneThread=this.runtime.currentThread;if(!(this.cutscenePlays&&this.world.startCutscene?.())){
+    const scene=this.runtime.game.cutscene;scene.playbackFailed('start-failed');scene.finish();
+   }},
    clearCutscene:()=>{this.cutsceneThread=undefined;this.cutsceneOwner=undefined;if(this.cutscenePlays)this.world.clearCutscene?.();this.cutscenePlays=false;},
    findNumberTagsTagged:()=>this.world.tagsTagged(),
    percentageTaggedInArea:(x1,y1,x2,y2)=>this.world.tagsPercentageInArea(x1,y1,x2,y2),

@@ -1201,7 +1201,7 @@ async function boot() {
   animation:(file,name)=>pedestrians?.scriptAnimation(file,name)??Promise.resolve(undefined),
   duck:crouch=>{sim.setCrouched(crouch);},
   mobilePhone:start=>{phoneFor('player').use(start);},
-  planNodeRoute:(feet,target,options)=>pedestrians?.planNodeRouteFrom(feet,target,options as never),
+  planNodeRoute:(feet,target,options)=>pedestrians?.planNodeRouteFrom(feet,target,options),
   groundUnder:(x,z,top)=>pedestrians?.groundUnder(x,z,top),
   roundCars:(feet,target)=>pedestrians?.roundCarsFrom(feet,target,fleet?.cars??(worldCar?[worldCar]:[])),
   // GET_CHAR_HEADING's degrees clockwise from north, as the renderer's yaw (plus half a turn).
@@ -4494,6 +4494,8 @@ async function boot() {
     if(cutscenes?.retry())closeSceneDialog();
   };
   sceneContinue.onclick=()=>{
+    const loss=cutscenes?.decision;
+    if(loss)mission?.runtime.game.cutscene.playbackFailed(loss==='scene'?'skipped':loss==='cast'?'missing-cast':'missing-audio');
     cutscenes?.continueAfterFailure();
     closeSceneDialog();
   };

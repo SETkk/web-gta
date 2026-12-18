@@ -247,3 +247,14 @@ test('clearing a loaded scene drops its dialogue and big messages but keeps the 
  run(game,{},instruction(op('CLEAR_CUTSCENE'),[]));
  expect(game.messages.briefs[0]?.key).toBe('NEXT');
 });
+
+test('playback evidence survives same-tick clear, replacement, skip and host fallback',()=>{
+ const scene=new ScmGameState().cutscene,events:string[]=[];
+ scene.onPlayback=({name,outcome})=>events.push(name+'/'+outcome);
+ scene.load('a');scene.loaded();scene.start();scene.finish();scene.finish();scene.clear();
+ scene.load('b');scene.loaded();scene.start();scene.skip();scene.clear();
+ scene.load('c');scene.load('d');scene.playbackFailed('unavailable');scene.loaded();
+ scene.start();scene.playbackFailed('start-failed');scene.finish();scene.clear();
+ scene.load('e');scene.loaded();scene.start();scene.clear();
+ expect(events).toEqual(['a/finished','b/skipped','c/interrupted','d/unavailable','e/interrupted']);
+});

@@ -12,7 +12,22 @@ export const TOTAL_SPECIAL_CHARACTERS=21;
 export const SPECIAL_MODELS_RESOURCE_ID=290;
 /** eModelID: the ped models the slots stand behind, MODEL_SPECIAL01 to MODEL_SPECIAL10 (300 on is MODEL_CUTOBJ01). */
 export const SPECIAL_PED_MODELS=10;
+type PlaybackFailure='skipped'|'missing-cast'|'missing-audio'|'unavailable'|'host-failed'|'start-failed';
+export interface CutscenePlayback {
+ name:string;
+ timeMs:number;
+ outcome:PlaybackFailure|'interrupted'|'finished';
+}
 export class ScmCutscene {
+ // SCM may need to continue after a host failure. Keep that distinct from natural
+ // completion for diagnostics, even when the script clears data within one tick.
+ onPlayback?:(scene:CutscenePlayback)=>void;
+ private failure?:PlaybackFailure;
+ playbackFailed(reason:PlaybackFailure){if(this.onPlayback)this.failure??=reason;}
+ private report(){
+  if(this.name)this.onPlayback?.({name:this.name,timeMs:this.time,
+   outcome:this.failure??(!this.hasFinished?'interrupted':this.wasSkipped?'skipped':'finished')});
+ }
  /** The name the script asked for, and where that request has got to. */
  name?:string;status=CUTSCENE_NONE;
  /** m_fPrevCarDensity and m_fPrevPedDensity: the multipliers LOAD_CUTSCENE found, which CLEAR_CUTSCENE puts back. */
@@ -20,6 +35,8 @@ export class ScmCutscene {
  /** LOAD_CUTSCene: the data is asked for and nothing is running yet. */
  load(name:string){
   requireAsset(name.length>0,'Invalid cutscene name.');
+  if(this.onPlayback&&!this.hasFinished)this.report();
+  this.failure=undefined;
   this.name=name;this.status=CUTSCENE_LOADING;this.wasSkipped=false;this.time=0;
   // LoadCutsceneData_postload takes the appended objects into this cutscene's load list and empties the list.
   this.objects=this.appended;this.appended=[];
@@ -37,10 +54,10 @@ export class ScmCutscene {
  start(){if(this.status===CUTSCENE_LOADED)this.status=CUTSCENE_RUNNING;}
  get running(){return this.status===CUTSCENE_RUNNING;}
  /** What a host calls when the cutscene runs out, and the question the script waits on. */
- finish(){if(this.status===CUTSCENE_RUNNING)this.status=CUTSCENE_FINISHED;}
+ finish(){if(this.status===CUTSCENE_RUNNING){this.status=CUTSCENE_FINISHED;if(this.onPlayback)this.report();}}
  get hasFinished(){return this.status===CUTSCENE_FINISHED;}
  /** CLEAR_CUTSCENE deletes the scene data, but INTRO checks the skip result after clearing. */
- clear(){this.name=undefined;this.status=CUTSCENE_NONE;this.time=0;this.objects=[];}
+ clear(){if(this.onPlayback&&!this.hasFinished)this.report();this.name=undefined;this.status=CUTSCENE_NONE;this.time=0;this.objects=[];}
  /** CCutsceneMgr::ms_wasCutsceneSkipped, reset when the next cutscene loads. */
  wasSkipped=false;
  /** SET_CUTSCENE_OFFSET and GET_CUTSCENE_OFFSET: where the cutscene is played. */
@@ -52,7 +69,7 @@ export class ScmCutscene {
  /** GET_CUTSCENE_TIME, which a host advances while the cutscene runs. */
  time=0;
  /** CCutsceneMgr::SkipCutscene: a running cutscene the player skips is over, and says so. */
- skip(){if(this.status!==CUTSCENE_RUNNING)return;this.wasSkipped=true;this.status=CUTSCENE_FINISHED;}
+ skip(){if(this.status!==CUTSCENE_RUNNING)return;this.wasSkipped=true;this.finish();}
 }
 export class ScmSpecialCharacters {
  constructor(private readonly models:ScmModelRequests){}

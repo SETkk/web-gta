@@ -1,3 +1,4 @@
+import {missionReferences,checkAlignment} from '../missionAlignment';
 import {inspectHead} from './inspectHead';
 import {test,expect} from '@playwright/test';
 import {mkdirSync,readFileSync,writeFileSync} from 'node:fs';
@@ -107,7 +108,8 @@ const stageRyder2Cargo=nativeState&&process.env.SWEEP_STAGE_RYDER2_CARGO==='1';
 const stageRyder2Lockup=nativeState&&process.env.SWEEP_STAGE_RYDER2_LOCKUP==='1';
 const lowriderInput=verifySweet6||process.env.SWEEP_LOWRIDER_INPUT==='1';
 const watchSweet1Spray=verifySweet1||process.env.SWEEP_TRACE_SWEET1_SPRAY==='1';
-const skipCutscenes=process.env.SWEEP_FULL_CUTSCENES!=='1';
+const verifyAlignment=process.env.SWEEP_VERIFY_ALIGNMENT==='1';
+const skipCutscenes=!verifyAlignment&&process.env.SWEEP_FULL_CUTSCENES!=='1';
 /** SWEEP_BOT=1: the objective bot (missionBot.ts) plays from the radar's blips, and the locate autopilot only steps in
  * while no blip asks anything. Implies SWEEP_PLAYER_ONLY. */
 const bot=nativeState||!!process.env.SWEEP_BOT;
@@ -427,6 +429,24 @@ test(earlySweetChain?'INTRO2 and SWEET1 advance the original Sweet contact':intr
   const ryder2Before=nativeState&&id===26?await ryderState():undefined;
   const ryder3Before=nativeState&&id===25?await ryderState():undefined;
   const sweetBefore=needsSweetState?await sweetState():undefined;
+  await page.evaluate(()=>{
+   const w=window as any,m=w.__game.missionForProfiling(),s=w.__sweep,game=m.runtime.game;
+   s.failureStart=m.gaveUp.length;
+   s.skipCounts=new Map();
+   for(const [key,entry] of m.skipped)s.skipCounts.set(key,entry.count);
+   s.passStart=game.stats.get(147);
+   s.scenes=[];
+   // Scripted dialogue can jump to a skip label without loading a cutscene bundle.
+   const world=m.runtime.world;
+   s.skipInput=false;
+   s.readSkip=world.isCutsceneSkipButtonBeingPressed;
+   world.isCutsceneSkipButtonBeingPressed=()=>{
+    const pressed=s.readSkip.call(world);
+    if(pressed)s.skipInput=true;
+    return pressed;
+   };
+   game.cutscene.onPlayback=(scene:unknown)=>s.scenes.push(scene);
+  });
   if(freshIntro1){
    const original=await page.evaluate(()=>{
     const r=(window as any).__game.missionForProfiling().runtime,bike=r.globals.getInt32(60*4,true);
@@ -442,7 +462,7 @@ test(earlySweetChain?'INTRO2 and SWEET1 advance the original Sweet contact':intr
     for(const slot of [...r.active])if(slot.thread.base>0)r.terminateAllWithName(slot.thread.name);
     r.game.alreadyRunningAMissionScript=false;g.setWantedLevel(0);
    }
-   w.__sweepGaveUp=m.snapshot().gaveUp.length;sweep.pilot=undefined;
+   sweep.pilot=undefined;
    sweep.intro1KeyboardRoute=undefined;
    sweep.intro1Stall=undefined;
    sweep.intro1ReverseInput=undefined;
@@ -566,7 +586,7 @@ test(earlySweetChain?'INTRO2 and SWEET1 advance the original Sweet contact':intr
    const s=await page.evaluate(([id,playerOnly,bot,nativeState,intro2Before,watch,globals,localInts,localFloats,traceSweet4,sweet4Standoff,railEndY,roadHandoff,watchRyderExit,skipCutscenes,intro1Keyboard,intro1WideTurn,intro1NorthRoute,intro1SouthRoute,intro1Reverse,sweet3CrewOnly,verifySweet3,stageCrash1Pickup,stageCrash1House,stageSweet5Rescue,stageLateSweetTravel,lowriderInput,stageDrugs3Docks,intro2LeaveBarber,intro2ThreatBarber])=>{
     const g=(window as any).__game,m=g.missionForProfiling(),r=m.runtime,sweep=(window as any).__sweep;
     const slot=r.active.find((a:any)=>a.thread===sweep.thread);
-    const gaveUp=m.snapshot().gaveUp.slice((window as any).__sweepGaveUp);
+    const gaveUp=m.gaveUp.slice(sweep.failureStart);
     const said=()=>{const msg=r.game.messages;return [msg.briefs?.[0]?.key,...msg.big.map((style:any[])=>style[0]?.key)].filter(Boolean);};
     const arrestState=()=>{
      const entry=g.carEntry(),car=entry.car,peds=g.pedestrians();
@@ -1716,10 +1736,21 @@ test(earlySweetChain?'INTRO2 and SWEET1 advance the original Sweet contact':intr
   }
   await releaseDriveKeys();
   if(rpgAimHeld)await page.mouse.up({button:'right'});
-  const size=await page.evaluate(id=>{const b=(window as any).__sweep.missions[id];return b.end-b.start;},id);
-  const name=await page.evaluate(id=>{const b=(window as any).__sweep.missions[id];const i=b.instructions.find((x:any)=>x.name==='SCRIPT_NAME');return i?.parameters[0]?.value??String(id);},id);
-  // The commands the game skipped in this mission (no world member yet), with how often.
-  const skipped=await page.evaluate(name=>(window as any).__game.missionForProfiling().snapshot().skipped.filter((e:any)=>e.thread===name).map((e:any)=>`${e.command}×${e.count}`),name);
+  const {size,name,sites,skipped,gaveUp,passDelta,scenes,pending,skipInput}=await page.evaluate(id=>{
+   const w=window as any,m=w.__game.missionForProfiling(),s=w.__sweep,game=m.runtime.game,b=s.missions[id];
+   const name=b.instructions.find((x:any)=>x.name==='SCRIPT_NAME')?.parameters[0]?.value??String(id);
+   const sites=b.instructions.filter((x:any)=>x.name==='LOAD_CUTSCENE'||x.name==='REGISTER_MISSION_PASSED');
+   // Include helpers and concurrent scripts. Attribute only the delta within this launch window.
+   const skipped:string[]=[];
+   for(const [key,e] of m.skipped){
+    const count=e.count-(s.skipCounts.get(key)??0);
+    if(count>0)skipped.push((e.thread===name?'':e.thread+':')+e.command+'×'+count);
+   }
+   game.cutscene.onPlayback=undefined;
+   m.runtime.world.isCutsceneSkipButtonBeingPressed=s.readSkip;
+   return {size:b.end-b.start,name,sites,skipped,gaveUp:m.gaveUp.slice(s.failureStart),
+    passDelta:game.stats.get(147)-s.passStart,skipInput:s.skipInput,scenes:s.scenes,pending:game.cutscene.hasFinished?undefined:game.cutscene.name};
+  },id);
   // START_NEW_SCRIPT prepends the contact, but SCRIPT_NAME runs on its first scheduler pass.
   if(intro2Before&&ended&&!intro2ThreatBarber&&!intro2LeaveBarber)
    await expect.poll(async()=>(await intro2State()).sweetContact).toBe(true);
@@ -1779,7 +1810,11 @@ test(earlySweetChain?'INTRO2 and SWEET1 advance the original Sweet contact':intr
   const lowrider=id===19&&lowriderInput?await page.evaluate(()=>(window as any).__sweep.lowrider):undefined;
   const sweet7Failure=id===20?await page.evaluate(()=>(window as any).__sweep.sweet7Failure):undefined;
   const cat2Failure=id===42?await page.evaluate(()=>(window as any).__sweep.cat2Failure):undefined;
-  const result={id,name,started:start,ended,sweetContactLaunch,gaveUp:last?.gaveUp??[],skipped,pageErrors:errors.slice(before),terrainWarnings:terrainWarnings.slice(warningStart),cat2Failure,intro1SmokeMount,
+  const pageErrors=errors.slice(before);
+  const alignment=checkAlignment(missionReferences(sites),{started:start,ended,passed:last?.passed??null,
+   passDelta,scenes,pending,skipInput,skipped,gaveUp,pageErrors});
+  const result={id,name,started:start,ended,sweetContactLaunch,gaveUp,skipped,pageErrors,
+   alignment:{...alignment,passDelta,scenes,pending,skipInput},terrainWarnings:terrainWarnings.slice(warningStart),cat2Failure,intro1SmokeMount,
    intro2HealthCue,intro1SurfaceReturn:id===11&&intro1SurfaceReturn?true:undefined,intro1Launch:freshIntro1?'johnson-house':undefined,
    intro1TutorialTravel:freshIntro1?keyboardTutorial?'keyboard':'assisted':undefined,
    passed:last?.passed??null,said:last?.said??[],saidBefore:previous?.said??[],barberDeparture:last?.barberDeparture,barberThreat,
@@ -1789,6 +1824,7 @@ test(earlySweetChain?'INTRO2 and SWEET1 advance the original Sweet contact':intr
   const report=earlySweetChain?'early-sweet-chain':intro2ThreatBarber?'intro2-threat-barber':intro2LeaveBarber?'intro2-leave-barber':verifyIntro2?'intro2-replay':verifySweet2?'sweet2-replay':verifySweet1?'sweet1-replay':verifySweet3?'sweet3-replay':verifySmoke3?'smoke3-replay':traceSweet4?sweet4Standoff?'sweet4-standoff-trace':'sweet4-trace':nativeState?'native-state-sweep':'sweep';
   const reportPath=process.env.SWEEP_REPORT_PATH??`artifacts/port/${report}.json`;
   mkdirSync(dirname(reportPath),{recursive:true});writeFileSync(reportPath,JSON.stringify({generated:new Date().toISOString(),seconds,results},null,1)+'\n');
+  if(verifyAlignment)expect(alignment.issues,JSON.stringify(result.alignment)).toEqual([]);
   if(guns1Before&&guns1After&&process.env.SWEEP_REQUIRE_RYDER1_PASS==='1'){
    expect(result).toMatchObject({started:true,ended:true,passed:'RYDER_1',gaveUp:[],skipped:[],pageErrors:[]});
    expect(guns1Crates).toMatchObject({firstCarry:{area:8},outdoorCarry:{crate:expect.any(Number)}});

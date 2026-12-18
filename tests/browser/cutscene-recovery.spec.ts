@@ -18,8 +18,7 @@ const code = [load & 255, load >> 8, 14, name.length, ...Buffer.from(name),
   0x4e, 0];
 
 for (const failure of ['bundle', 'terrain', 'worker', 'timeout'] as const) {
-  test(`a failed cutscene ${failure} releases the player while the script is still active`, async ({ page }, info) => {
-    if (failure === 'timeout') test.setTimeout(80000);
+  test(`a failed cutscene ${failure} waits for an explicit skip before releasing the player`, async ({ page }, info) => {
     test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -63,6 +62,10 @@ for (const failure of ['bundle', 'terrain', 'worker', 'timeout'] as const) {
       return runtime.start(0, [], { space: new Uint8Array(code), mission: true }).id;
     }, { code, failure });
     await requested;
+    const dialog = page.getByRole('dialog', { name: 'Story paused' });
+    await expect(dialog).toBeVisible({ timeout: failure === 'timeout' ? 55000 : 5000 });
+    expect(await page.evaluate(() => (window as any).__game.missionForProfiling().runtime.game.cutscene.hasLoaded)).toBe(false);
+    await dialog.getByRole('button', { name: 'Skip this scene' }).click();
     await expect.poll(() => page.evaluate(id => {
       const game = (window as any).__game, mission = game.missionForProfiling();
       return {
@@ -70,7 +73,7 @@ for (const failure of ['bundle', 'terrain', 'worker', 'timeout'] as const) {
         loaded: mission.runtime.game.cutscene.hasLoaded,
         scene: game.cutscene().state,
       };
-    }, id), { timeout: failure === 'timeout' ? 55000 : 5000 }).toEqual({ active: true, loaded: true, scene: 'none' });
+    }, id)).toEqual({ active: true, loaded: true, scene: 'none' });
     if (failure === 'timeout') await page.evaluate(() => (window as any).deliverLateCutsceneWindow());
 
     const position = () => page.evaluate(() => (window as any).__game.state().player.position as {x:number;z:number});

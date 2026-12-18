@@ -1,9 +1,11 @@
+import {MAP_Z_LOW_LIMIT,pointRoute,nodeRoute,nodeTarget,nodeLeg,reachedWaypoint,installRoutePlan,type PointRoute,type NodeRoute,type RoutePlan} from './scriptRoute';
+import type {NodeRouteOptions} from './nativeFollowNodeRoute';
+import type {PathNode} from '../assets/pathNodes';
 import type {NativeAnimation} from '../assets/ifp';
 import type {CarDoorRoute,V2} from '../ped/nativeWalkRoundCar';
 import {PED_ORIGIN_HEIGHT} from './nativeSwim';
 import {CAR_DOOR_SEEK_SECONDS,achieveHeadingStep,carDoorApproach,goToPointArrived,goToPointMoveState,nextRoutePoint,slideToCoordStep,SLIDE_DURATION,SLIDE_HEADING_TOLERANCE,type ScriptedPedOrder} from './nativeScriptedPedTasks';
 import {NATIVE_PLAYER_HEADING_CHANGE_RATE} from './nativePlayerLocomotion';
-import {FOLLOW_NODE_POINT_RADIUS,FOLLOW_NODE_SLOW_DOWN_DISTANCE,FOLLOW_NODE_TARGET_TOLERANCE} from './nativeFollowNodeRoute';
 import {npcBurstLength,npcBurstPause} from './npcGun';
 import {createPartnerChat,stepPartnerChat,type PartnerChatState,type ChatPoint} from './nativePartnerChat';
 /** The seek task's walk inside 2 units of its target, as a script ped's (WorldPedestrians). */
@@ -13,9 +15,6 @@ const GO_TO_PED_WALK_DISTANCE=2;
  * CTaskSimplePlayerOnFoot while it lasts. The missions mostly do this with SET_PLAYER_CONTROL off, walking CJ to a
  * mark, turning him, or playing a clip on him before a cut. The browser's player moves by the pad, so a running task
  * speaks for the pad: it names where the stick points and how hard, and the player's own movement does the rest. */
-
-/** MAP_Z_LOW_LIMIT: a script point at or below it is on the ground wherever that is. */
-const MAP_Z_LOW_LIMIT=-100;
 
 interface PlayerFall {
  active():boolean;
@@ -32,8 +31,8 @@ type Running=
  |{kind:'achieveHeading';heading:number}
  |{kind:'slideToCoord';x:number;z:number;heading:number;speed:number;remaining:number}
  |{kind:'goToPoint';x:number;z:number;y?:number;moveState:number;radius:number;moveStateRadius:number;remaining:number}
- |{kind:'playAnim';startedOnFoot:boolean;clip:string;loop:boolean;hold:boolean;release:boolean;remaining:number;phase:'loading'|'ready'|'playing';elapsed:number;uninterruptable:boolean}
- |{kind:'followRoute';points:{x:number;y:number;z:number}[];at:number;mode:number;traversals:number;moveState:number}
+ |{kind:'playAnim';resume?:PointRoute;startedOnFoot:boolean;clip:string;loop:boolean;hold:boolean;release:boolean;remaining:number;phase:'loading'|'ready'|'playing';elapsed:number;uninterruptable:boolean}
+ |PointRoute
  |{kind:'enterCar';vehicle:number;remaining:number;started:boolean}
  |{kind:'leaveCar';vehicle?:number;immediately:boolean;started:boolean}
  |{kind:'carTask';order:Extract<ScriptedPedOrder,{kind:'carTempAction'|'carDriveToCoord'}>;started:boolean}
@@ -41,7 +40,7 @@ type Running=
   * the seconds left. */
  |{kind:'gunAt';point:{x:number;y:number;z:number};target?:number;remaining:number;fire:boolean;burstLeft:number;pause:number;thrown:boolean;started:boolean}
  /** CTaskComplexFollowNodeRoute: the planned points (renderer coordinates) one after another to the target. */
- |{kind:'followNodeRoute';target:{x:number;y:number;z:number};points:{x:number;y:number;z:number}[];nodes:readonly unknown[];at:number;lastIsTarget:boolean;moveState:number;remaining:number;tolerance:number;keepNodesHeadingAway:boolean;pointRadius:number}
+ |NodeRoute<PathNode>
  /** CTaskComplexSeekEntity on a script ped (TASK_GOTO_CHAR and its kin), as a script ped's gotoPed runs. */
  |{kind:'gotoPed';target:number;radius:number;remaining:number;offset?:{radius:number;angle:number};follow?:boolean;sprint?:boolean;giveUp?:number}
  /** CTaskComplexEnterCarAsPassenger: to the seat's door, then set in. */
@@ -98,7 +97,7 @@ export interface PlayerTaskWorld{
  mobilePhone?(start:boolean):void;
  /** CTaskComplexFollowNodeRoute's ComputePathNodes and ComputeRoute from his feet to the target (renderer
   * coordinates), as a script ped's route is planned; `currentNode` resumes past the last one reached. */
- planNodeRoute?(feet:{x:number;y:number;z:number},target:{x:number;y:number;z:number},options:{keepNodesHeadingAway?:boolean;currentNode?:never}):{points:{x:number;y:number;z:number}[];nodes:readonly unknown[];lastIsTarget:boolean;resumeAt:number;pointRadius?:number}|undefined;
+ planNodeRoute?(feet:{x:number;y:number;z:number},target:{x:number;y:number;z:number},options:NodeRouteOptions):RoutePlan<PathNode>|undefined;
  /** The ground's height under a point (renderer coordinates), looked for down from `top`. */
  groundUnder?(x:number,z:number,top:number):number|undefined;
  /** CTaskComplexWalkRoundCar's direction around a vehicle in the path to a scripted point. */
@@ -292,15 +291,12 @@ export class PlayerScriptTasks{
    // TASK_FOLLOW_PATH_NODES_TO_COORD (CAT3 walks CJ to the tanker): the target a unit over the ground under it (a
    // point on the map's floor looked for from above him), the route planned as a script ped's.
    case 'followNodeRoute':{
-    const q=body.position,top=order.z>MAP_Z_LOW_LIMIT?order.z+1:q.y+PED_ORIGIN_HEIGHT+50,ground=this.world.groundUnder?.(order.x,-order.y,top);
-    const target={x:order.x,y:ground===undefined?Math.max(order.z,q.y+PED_ORIGIN_HEIGHT):ground+1,z:-order.y};
-    const keepNodesHeadingAway=order.keepNodesHeadingAway??true;
-    const plan=this.world.planNodeRoute?.(q,target,{keepNodesHeadingAway});
-    if(plan&&plan.points.length)this.running={kind:'followNodeRoute',target,points:plan.points,nodes:plan.nodes,at:plan.resumeAt,lastIsTarget:plan.lastIsTarget,
-     moveState:order.moveState,remaining:order.seconds,tolerance:order.tolerance??FOLLOW_NODE_TARGET_TOLERANCE,keepNodesHeadingAway,pointRadius:plan.pointRadius??FOLLOW_NODE_POINT_RADIUS};
+    const q=body.position,target=nodeTarget(order,q,(x,z,top)=>this.world.groundUnder?.(x,z,top));
+    const plan=this.world.planNodeRoute?.(q,target,{keepNodesHeadingAway:order.keepNodesHeadingAway??true});
+    if(plan?.points[plan.resumeAt])this.running=nodeRoute(order,target,plan);
     break;
    }
-   case 'followRoute':this.running={kind:'followRoute',points:order.points.map(q=>({x:q.x,y:q.z,z:-q.y})),at:0,mode:order.mode,traversals:0,moveState:order.moveState};break;
+   case 'followRoute':if(order.points.length)this.running=pointRoute(order,body.position);break;
    case 'duck':
     this.world.duck?.(order.crouch);
     if(order.seconds!==undefined)this.running={kind:'duckFor',remaining:order.seconds};
@@ -518,25 +514,28 @@ export class PlayerScriptTasks{
     for(let legs=0;;legs++){
      // Several points reached at once: on to the next frame.
      if(legs===4)return {kind:'hold'};
-     const point=o.points[o.at];if(!point)break;
-     const gx=point.x-q.x,gz=point.z-q.z,distance=Math.hypot(gx,gz),last=o.lastIsTarget&&o.at===o.points.length-1;
-     if(!goToPointArrived(distance,q.y+PED_ORIGIN_HEIGHT-point.y,last?o.tolerance:o.pointRadius,body.speed*dt)){
-      const moveState=last?goToPointMoveState(o.moveState,distance,FOLLOW_NODE_SLOW_DOWN_DISTANCE):o.moveState;
-      return {kind:'move',yaw:Math.atan2(gx,gz),walk:moveState<=5,sprint:moveState>=7};
-     }
-     if(last)break;
-     if(++o.at>=o.points.length){
-      const plan=this.world.planNodeRoute?.(q,o.target,{keepNodesHeadingAway:o.keepNodesHeadingAway,currentNode:o.nodes[o.points.length-1] as never});
-      if(!plan||!plan.points.length)break;
-      Object.assign(o,{points:plan.points,nodes:plan.nodes,lastIsTarget:plan.lastIsTarget,at:plan.resumeAt,pointRadius:plan.pointRadius??FOLLOW_NODE_POINT_RADIUS});
+     const point=o.points[o.at],leg=nodeLeg(o,q,body.speed*dt);
+     if(typeof leg==='number')return {kind:'move',yaw:Math.atan2(point.x-q.x,point.z-q.z),walk:leg<=5,sprint:leg>=7};
+     if(leg==='arrived')break;
+     if(leg==='replan'){
+      const plan=this.world.planNodeRoute?.(q,o.target,{keepNodesHeadingAway:o.keepNodesHeadingAway,currentNode:o.nodes[o.at-1]});
+      if(!installRoutePlan(o,plan))break;
      }
     }
     this.next(body);return {kind:'hold'};
    }
    case 'followRoute':{
-    const q=body.position,point=o.points[o.at],gx=point.x-q.x,gz=point.z-q.z,distance=Math.hypot(gx,gz);
-    if(goToPointArrived(distance,point.y>MAP_Z_LOW_LIMIT?q.y+PED_ORIGIN_HEIGHT-point.y:undefined,.5,body.speed*dt)){if(!nextRoutePoint(o))this.next(body);return {kind:'hold'};}
-    return {kind:'move',yaw:Math.atan2(gx,gz),walk:o.moveState<=5,sprint:o.moveState>=7};
+    const q=body.position,point=o.points[o.at];
+    if(!reachedWaypoint(o,q,body.speed*dt))
+     return {kind:'move',yaw:Math.atan2(point.x-q.x,point.z-q.z),walk:o.moveState<=5,sprint:o.moveState>=7};
+    const anim=o.anims?.[o.at];
+    if(anim){
+     this.apply({kind:'playAnim',file:anim.file,name:anim.name,loop:false,keepLastFrame:false,seconds:Infinity},body);
+     const clip=this.running as Running|undefined;
+     if(clip?.kind==='playAnim'){clip.resume=o;return {kind:'hold'};}
+    }
+    if(!nextRoutePoint(o))this.next(body);
+    return {kind:'hold'};
    }
    case 'playAnim':{
     // A looping seat pose belongs to the ride. A cutscene can put the
@@ -564,7 +563,8 @@ export class PlayerScriptTasks{
       else if(ended)this.finishedAnimation=o.clip;
       else view.clearReaction();
      }
-     this.next(body);
+     if(o.resume&&nextRoutePoint(o.resume))this.running=o.resume;
+     else this.next(body);
     }
     return {kind:'hold'};
    }

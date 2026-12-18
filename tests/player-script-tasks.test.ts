@@ -1,4 +1,5 @@
 import {expect,test} from 'vitest';
+import type {PathNode} from '../src/assets/pathNodes';
 import {createPartnerChat} from '../src/simulation/nativePartnerChat';
 import {PlayerScriptTasks,type PlayerTaskBody} from '../src/simulation/playerScriptTasks';
 
@@ -297,11 +298,15 @@ test('TASK_AIM_GUN_AT_COORD on the player holds his weapon on the point, facing 
 
 test('TASK_FOLLOW_PATH_NODES_TO_COORD on the player walks the planned nodes, planning on when they run out (CAT3)',()=>{
  const plans:unknown[]=[];
+ const node=(n:number):PathNode=>({address:{area:0,node:n},position:[0,10*n,1],kind:'pedestrian',
+  baseLink:0,linkCount:0,width:0,floodFill:1,flags:0,deadEnd:false,switchedOff:false,switchedOffOriginal:false,
+  water:false,dontWander:false,spawnProbability:0,behaviour:0});
+ const second=node(2);
  // Two plans: two nodes north, then the target to the east of the last.
  const tasks=new PlayerScriptTasks({...world,groundUnder:()=>0,planNodeRoute:(feet,target,options)=>{
   plans.push({feet:{...feet},target:{...target},resume:options.currentNode});
-  return plans.length===1?{points:[{x:0,y:1,z:-10},{x:0,y:1,z:-20}],nodes:['a','b'],lastIsTarget:false,resumeAt:0}
-   :{points:[{x:15,y:1,z:-20}],nodes:['c'],lastIsTarget:true,resumeAt:0};}});
+  return plans.length===1?{points:[{x:0,y:1,z:-10},{x:0,y:1,z:-20}],nodes:[node(1),second],lastIsTarget:false,resumeAt:0}
+   :{points:[{x:15,y:1,z:-20}],nodes:[],lastIsTarget:true,resumeAt:0};}});
  expect(PlayerScriptTasks.runs({kind:'followNodeRoute',x:15,y:20,z:0,moveState:4,seconds:Number.POSITIVE_INFINITY})).toBe(true);
  tasks.give({kind:'followNodeRoute',x:15,y:20,z:0,moveState:4,seconds:Number.POSITIVE_INFINITY},body());
  // The target a unit over the ground under it, in the renderer's terms.
@@ -312,7 +317,7 @@ test('TASK_FOLLOW_PATH_NODES_TO_COORD on the player walks the planned nodes, pla
  expect(tasks.step(.1,body(0,-9.8))).toEqual({kind:'move',yaw:Math.atan2(0,-10.2),walk:true,sprint:false});
  // At the second the plan has run out: planned again from its last node, east to the target.
  const east=tasks.step(.1,body(0,-19.9));
- expect(plans[1]).toMatchObject({resume:'b'});
+ expect(plans[1]).toMatchObject({resume:second});
  expect(east).toEqual({kind:'move',yaw:Math.atan2(15,-.1),walk:true,sprint:false});
  // At the target the task is over.
  expect(tasks.step(.1,body(14.8,-20))).toEqual({kind:'hold'});expect(tasks.active).toBe(false);
@@ -321,7 +326,7 @@ test('TASK_FOLLOW_PATH_NODES_TO_COORD on the player walks the planned nodes, pla
 test('a timed node route puts the player on the target when its time runs out',()=>{
  const placed:unknown[]=[];
  const tasks=new PlayerScriptTasks({...world,placeOnGround:(x,z,y)=>{placed.push({x,z,y});},groundUnder:()=>2,
-  planNodeRoute:()=>({points:[{x:0,y:3,z:-50}],nodes:['a'],lastIsTarget:true,resumeAt:0})});
+  planNodeRoute:()=>({points:[{x:0,y:3,z:-50}],nodes:[],lastIsTarget:true,resumeAt:0})});
  tasks.give({kind:'followNodeRoute',x:0,y:50,z:0,moveState:6,seconds:1},body());
  expect(tasks.step(.5,body())).toMatchObject({kind:'move',walk:false,sprint:false});
  tasks.step(.6,body());
@@ -477,4 +482,23 @@ test('a blocked driver approach cannot discard the timed seat fallback or advanc
  expect(seated).toEqual([]);
  tasks.step(.2,body());
  expect(seated).toEqual([9]);expect(tasks.progress).toBe(1);
+});
+
+test('a player patrol starts beside its nearest leg, plays the waypoint clip and resumes before the next order',()=>{
+ let reaction:string|undefined,progress=0;
+ const view={hasReaction:()=>true,installReactions:()=>{},playReaction:(name:string)=>{reaction=name;},
+  clearReaction:()=>{reaction=undefined;},get reactionName(){return reaction;},reactionDuration:()=>1,get reactionProgress(){return progress;}};
+ const tasks=new PlayerScriptTasks(world),at=(x:number,z:number)=>({...body(x,z),view});
+ const points=[{x:0,y:0,z:1},{x:10,y:0,z:1},{x:10,y:10,z:1}];
+ tasks.giveSequence([{kind:'followRoute',points,mode:0,moveState:4,patrol:true,
+  anims:[undefined,{file:'PED',name:'IDLE_chat'},undefined]},{kind:'standStill',seconds:1}],false,at(8,0));
+ expect(tasks.step(.1,at(8,0))).toMatchObject({kind:'move',yaw:Math.PI/2});
+ tasks.step(.1,at(10,0));tasks.step(.1,at(10,0));
+ expect(reaction).toBe('idle_chat');
+ expect(tasks.step(.1,at(10,0))).toEqual({kind:'hold'});
+ progress=1;tasks.step(.1,at(10,0));
+ expect(tasks.step(.1,at(10,0))).toMatchObject({kind:'move',yaw:Math.PI});
+ tasks.step(.1,at(10,-10));
+ expect(tasks.active).toBe(true);
+ tasks.step(1.1,at(10,-10));expect(tasks.active).toBe(false);
 });

@@ -15,6 +15,37 @@ npm run port -- sweep 11 --bot         # the objective bot plays from the radar 
 npm run port -- engine                 # engine census: docs/port/ENGINE_CENSUS.md
 ```
 
+## Checking a subsystem change
+
+1. Trace the command from the packaged script through its TypeScript handler and actor task. Check the corresponding native implementation first. Record platform differences and any unresolved native calls.
+2. Use `node scripts/research/mission-alignment.mjs > /tmp/mission-sites.json` to find other callers in the mission blocks of `main.scm`. This also checks named cutscene bundles on disk. Main-thread and streamed scripts are outside this inventory.
+3. Reproduce the difference with fixed inputs in a short test. Change the shared task before considering a mission exception. For routes, the player and NPCs share planning inputs, arrival, slowdown and continuation. The player drives the pad and NPCs retain local avoidance.
+4. Benchmark the same workload on both revisions. For routes, run the commands below from the repository root. The optional first tree is the baseline. Compare movement counts, median and p90 after warmup. Keep browser and build jobs idle during timing.
+5. Run a focused browser case, then use campaign play for integration checks.
+
+```sh
+before=$(mktemp -d)
+ln -s "$PWD/node_modules" "$before/node_modules"
+git archive HEAD src | tar -x -C "$before"
+# After changing the implementation
+node scripts/research/benchmark-script-tasks.mjs "$before" .
+npx vitest run tests/script-route.test.ts tests/player-script-tasks.test.ts tests/native-follow-node-route.test.ts
+```
+
+The route benchmark includes task assignment and execution against a fixed planner. The playback workload cycles through loading, starting, finishing or skipping, and clearing with diagnostics disabled. Neither includes path search, rendering, streaming and physics. Use separate workloads for changes to those systems.
+
+The reference for patrol entry, animation sequencing and reversal is [FollowPatrolRoute](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskComplexFollowPatrolRoute.cpp).
+[FollowNodeRoute](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/Tasks/TaskTypes/TaskComplexFollowNodeRoute.cpp) distinguishes intermediate nodes from the final approach.
+[CutsceneMgr](https://github.com/gta-reversed/gta-reversed/blob/7beed6d04dc4a113dcce06e096c1d432882896de/source/game_sa/CutsceneMgr.cpp) distinguishes a skip from normal completion. These PC references help interpret the mobile data.
+
+### Reading a sweep
+
+Each result includes an `alignment` record. Set `SWEEP_VERIFY_ALIGNMENT=1` for a strict integration check. It disables automatic skipping during the measured mission and fails after writing the report if any issue remains. Use `SWEEP_FULL_CUTSCENES=1` alone to collect evidence without requiring a pass.
+
+The check requires a completed mission, a matching literal pass key and one pass increment. It tracks scene outcomes in playback order, outstanding loads, errors, abandoned scripts and new unsupported commands across all threads during the launch window. Concurrent ambient failures are included. A successful script fallback can still record a failed scene.
+
+Literal scene sites form a multiset. Conditional branches can leave sites unseen. Unknown keys and unmatched sites require review. A clean result does not establish branch order, dialogue completeness, visual correctness or campaign continuity. Check bot and teleport fields for assistance. The sweep can skip the prologue during setup and direct launches are independent.
+
 ## Stage 1: census (`scripts/port/census.mjs`)
 
 It decodes every instruction of MAIN, the 135 mission blocks and the 78 streamed scripts of `script.img` (the shops,

@@ -1,3 +1,4 @@
+import {MAP_Z_LOW_LIMIT,pointRoute,nodeRoute,nodeTarget,nodeLeg,reachedWaypoint,installRoutePlan,type PointRoute,type NodeRoute} from './scriptRoute';
 import {SPECIAL_MODELS_RESOURCE_ID,SPECIAL_PED_MODELS} from '../engine/ScmCutscene';
 import {inArea} from '../engine/areaCode';
 import {createPartnerChat,stepPartnerChat,type PartnerChatState} from './nativePartnerChat';
@@ -43,9 +44,9 @@ import {WALK_ROUND_PAD,routeRoundObject,stepCarDoorRoute,walkRoundCar,walkRoundF
 import {walkRoundObjectPoseChanged} from '../ped/nativeWalkRoundObject';
 import {WalkRoundBuildingRoute,buildingCollisionFacing,type V3 as NativeV3} from '../ped/nativeWalkRoundBuilding';
 import {followersToRemove} from '../ped/nativePedGroup';
-import {FOLLOW_NODE_POINT_RADIUS,FOLLOW_NODE_SLOW_DOWN_DISTANCE,FOLLOW_NODE_TARGET_TOLERANCE,cornerMoveRatio,cornerSlowing,planFollowNodeRoute,type CornerSlowing,type NodeRouteOptions} from './nativeFollowNodeRoute';
+import {FOLLOW_NODE_POINT_RADIUS,cornerMoveRatio,cornerSlowing,planFollowNodeRoute,type CornerSlowing,type NodeRouteOptions} from './nativeFollowNodeRoute';
 import {INTERIOR_ROUTE_POINT_RADIUS,planInteriorPedRoute} from './interiorPedRoute';
-import {CAR_DOOR_SEEK_SECONDS,GO_STRAIGHT_MOVE_STATE_RADIUS,SWAT_ROPE_LENGTH,SWAT_ROPE_NODES,SWAT_ROPE_SECONDS,SWAT_ROPE_SHARE_PER_SECOND,swatRopePoint,achieveHeadingStep,carDoorApproach,carDoorInRange,goToPointArrived,goToPointCircled,goToPointMoveState,nextRoutePoint,patrolRouteStart,type ScriptedPedOrder,slideToCoordStep,SLIDE_DURATION,SLIDE_HEADING_TOLERANCE} from './nativeScriptedPedTasks';
+import {CAR_DOOR_SEEK_SECONDS,GO_STRAIGHT_MOVE_STATE_RADIUS,SWAT_ROPE_LENGTH,SWAT_ROPE_NODES,SWAT_ROPE_SECONDS,SWAT_ROPE_SHARE_PER_SECOND,swatRopePoint,achieveHeadingStep,carDoorApproach,carDoorInRange,goToPointArrived,goToPointCircled,goToPointMoveState,nextRoutePoint,type ScriptedPedOrder,slideToCoordStep,SLIDE_DURATION,SLIDE_HEADING_TOLERANCE} from './nativeScriptedPedTasks';
 import {NativeFollowFootsteps} from './nativeFollowFootsteps';
 import {ACQUAINTANCE_DISLIKE,ACQUAINTANCE_HATE,ACQUAINTANCE_IGNORE,ACQUAINTANCE_LIKE,ACQUAINTANCE_RESPECT,NATIVE_PED_TYPES,NativeAcquaintance,nativePedType,pedTypeName,pedTypeInfo,policeDontCareAboutPedType,sameNonCivilianPedType,type Acquainted} from '../ped/nativeAcquaintance';
 import {allowsScriptThreatScan,type PedThreatScanSettings} from './nativeRiderThreat';
@@ -291,8 +292,7 @@ export interface Pedestrian {
    * and CTaskComplexGoToCarDoorAndStandStill's 30 s of seeking the door. */
   |{kind:'enterCar';vehicle:number;seat:'driver'|number;remaining:number;seek:number;moveState:number;waitingSeat?:'driver'|number;doorRoute?:CarDoorRoute;approach?:{point:NativeV3;moveState:number}}
   /** CTaskComplexFollowPointRoute over renderer points (x, z, and the origin height y). */
-  |{kind:'followRoute';points:{x:number;y:number;z:number}[];at:number;mode:number;traversals:number;moveState:number;
-   anims?:({name:string;file:string}|undefined)[]}
+  |PointRoute
   /** CTaskComplexSeekEntity after a ped (undefined for the player), to within the radius. */
   |{kind:'gotoPed';target?:Pedestrian;radius:number;remaining:number;offset?:{radius:number;angle:number};follow?:boolean;sprint?:boolean;giveUp?:number;footsteps?:NativeFollowFootsteps;
    /** A script object's position (native axes) to seek instead of a ped (TASK_GO_TO_OBJECT). */
@@ -326,7 +326,7 @@ export interface Pedestrian {
   /** The points in the renderer's terms, the target (its origin height) last when `lastIsTarget`. */
   /** CTaskComplexPartnerChat; an absent partner pointer names CJ. */
   |{kind:'chat';partner?:Pedestrian;task:PartnerChatState;ambient?:true}
-  |{kind:'followNodeRoute';target:{x:number;y:number;z:number};points:{x:number;y:number;z:number}[];nodes:PathNode[];at:number;lastIsTarget:boolean;moveState:number;remaining:number;tolerance:number;keepNodesHeadingAway:boolean;pointRadius:number;nextObstacleReplan?:number;corner?:CornerSlowing}
+  |(NodeRoute<PathNode>&{nextObstacleReplan?:number;corner?:CornerSlowing})
   /** CTaskSimpleSwim to a point (renderer coordinates): the stroke speed through the 0.9 resistance, the steps it has
    * stood out of the water (m_fSwimStopTime) and its swim speed (m_fAnimSpeed, SET_SWIM_SPEED). */
   |{kind:'swim';target:{x:number;y:number;z:number};speed:number;stopTime:number;animSpeed:number;state:SwimState;grounded?:boolean};
@@ -645,9 +645,7 @@ const ATTRACTOR_SCAN_RANGE=3,ATTRACTOR_SCAN_SECONDS=1;
 /** CTaskComplexEnterCar's CTaskComplexGoToCarDoorAndStandStill: PEDMOVE_RUN, a 0.5 target radius, slowing to a walk
  * inside 4 units, and giving the door up after 30 s of seeking it. */
 const ENTER_CAR_DOOR_RADIUS=.5,ENTER_CAR_SLOW_DOWN_DISTANCE=4;
-/** CTaskSimpleGoToPoint's radius in CTaskComplexFollowPointRoute; the seek task's walk inside 2 units of its target
- * (CEntitySeekPosCalculator's move-state radius, taken as the go-to task's). */
-const GO_TO_POINT_RADIUS=.5,GO_TO_PED_WALK_DISTANCE=2;
+const GO_TO_PED_WALK_DISTANCE=2;
 /** CTaskSimpleGunControl's leisure time as CTaskComplexGoToPointAiming makes it: 600000 ms. */
 const GUN_CONTROL_AIM_SECONDS=600;
 /** CTaskComplexSeekEntityAiming's subtasks: CTaskComplexSeekEntity's 50,000 ms at most, and CTaskSimpleStandStill's
@@ -658,8 +656,6 @@ const CHAT_CLIP='idle_chat';
 /** CTaskComplexDestroyCarArmed's CTaskSimpleGunControl lasts 5000 ms. The melee task fights inside the car's bound
  * radius and 0.35, and seeks again once the ped is 0.6 past that. */
 const DESTROY_CAR_GUN_SECONDS=5,DESTROY_CAR_PAUSE_SECONDS=.1,DESTROY_CAR_MELEE_REACH=.35,DESTROY_CAR_MELEE_SLACK=.6;
-/** MAP_Z_LOW_LIMIT: a script point at or below it is on the ground wherever that is. */
-const MAP_Z_LOW_LIMIT=-100;
 /** Heights above the feet of the stand-in ped hit spheres (see hideNearCamera). */
 const HIT_SPHERE_HEIGHTS=[.25,.6,.95,1.3,1.6];
 /** What a ped carries into a car and out again as CJ's passenger. */
@@ -4088,19 +4084,16 @@ export class WorldPedestrians {
    }
    case 'swim':ped.order={kind:'swim',target:{x:order.x,y:order.z,z:-order.y},speed:0,stopTime:0,animSpeed:-1,state:SWIM.tread};this.installSwimClips(ped);ped.flee=0;ped.loiter=false;break;
    case 'followNodeRoute':{
-    // ComputePathNodes: the target is put a unit above the ground under it first. A point on the map's floor
-    // (MAP_Z_LOW_LIMIT) is looked for from above the ped instead of from under the map.
-    const q=ped.actor.player.position,top=order.z>MAP_Z_LOW_LIMIT?order.z+1:q.y+PED_ORIGIN_HEIGHT+50;
-    const ground=this.groundUnder(order.x,-order.y,top),target={x:order.x,y:ground===undefined?Math.max(order.z,q.y+PED_ORIGIN_HEIGHT):ground+1,z:-order.y};
-    const keepNodesHeadingAway=order.keepNodesHeadingAway??true;
-    const plan=this.planNodeRoute(ped,target,{keepNodesHeadingAway});
-    ped.order={kind:'followNodeRoute',target,points:plan.points,nodes:plan.nodes,lastIsTarget:plan.lastIsTarget,at:plan.resumeAt,moveState:order.moveState,remaining:order.seconds,tolerance:order.tolerance??FOLLOW_NODE_TARGET_TOLERANCE,keepNodesHeadingAway,pointRadius:plan.pointRadius};
+    const target=nodeTarget(order,ped.actor.player.position,(x,z,top)=>this.groundUnder(x,z,top));
+    const plan=this.planNodeRoute(ped,target,{keepNodesHeadingAway:order.keepNodesHeadingAway??true});
+    if(!plan.points[plan.resumeAt])break;
+    ped.order=nodeRoute(order,target,plan);
     ped.order.corner=this.routeCorner(ped,ped.order);ped.blocked=0;ped.flee=0;ped.loiter=false;
     break;
    }
    case 'followRoute':{
-    const q=ped.actor.player.position,at=order.patrol?patrolRouteStart(order.points,{x:q.x,y:-q.z,z:q.y+PED_ORIGIN_HEIGHT}):0;
-    ped.order={kind:'followRoute',points:order.points.map(q=>({x:q.x,y:q.z,z:-q.y})),at,mode:order.mode,traversals:0,moveState:order.moveState,anims:order.anims?.slice()};ped.flee=0;ped.loiter=false;
+    if(!order.points.length)break;
+    ped.order=pointRoute(order,ped.actor.player.position);ped.flee=0;ped.loiter=false;
     break;
    }
    case 'gotoObject':ped.order={kind:'gotoPed',point:order.point,radius:order.radius,remaining:order.seconds};ped.flee=0;ped.loiter=false;break;
@@ -7037,8 +7030,7 @@ export class WorldPedestrians {
     }else if(p.order.kind==='followRoute'){
      // CTaskSimpleGoToPoint to each point at a 0.5 radius (no stand at the last: standStillAfterMove is false).
      const o=p.order,q=p.actor.player.position,point=o.points[o.at];dx=0;dz=0;
-     const gx=point.x-q.x,gz=point.z-q.z,distance=Math.hypot(gx,gz);
-     if(goToPointArrived(distance,point.y>MAP_Z_LOW_LIMIT?q.y+PED_ORIGIN_HEIGHT-point.y:undefined,GO_TO_POINT_RADIUS,state.speed*dt)){
+     if(reachedWaypoint(o,q,state.speed*dt)){
       // CTaskComplexFollowPatrolRoute::CreateNextSubTask (iOS 0x10040cca4): a point with a clip plays it (a
       // CTaskSimpleRunNamedAnim to its end) before the route goes on.
       const anim=o.anims?.[o.at];
@@ -7092,31 +7084,26 @@ export class WorldPedestrians {
       if((p.blocked>.3||p.walkRound)&&!p.frozen&&this.clock>=(o.nextObstacleReplan??0)&&(p.areaCode??this.visibleArea?.()??0)!==0){
        o.nextObstacleReplan=this.clock+1;
        const points=this.localPedRoute(q,o.target);
-       if(points){
-        Object.assign(o,{points,nodes:[],at:0,lastIsTarget:true,pointRadius:INTERIOR_ROUTE_POINT_RADIUS});
+       if(points&&installRoutePlan(o,{points,nodes:[],resumeAt:0,lastIsTarget:true,pointRadius:INTERIOR_ROUTE_POINT_RADIUS})){
         o.corner=this.routeCorner(p,o);p.blocked=0;
        }
       }
-      const point=o.points[o.at],gx=point.x-q.x,gz=point.z-q.z,distance=Math.hypot(gx,gz),last=o.lastIsTarget&&o.at===o.points.length-1;
-      // The legs between nodes are CTaskSimpleGoToPoint at the task's move state; the last, to the target, is
-      // CTaskComplexGoToPointAndStandStill with the task's tolerance and slow-down distance.
-      const reached=goToPointArrived(distance,q.y+PED_ORIGIN_HEIGHT-point.y,last?o.tolerance:o.pointRadius,state.speed*dt);
-      if(reached){
-       if(last){
+      const point=o.points[o.at],leg=nodeLeg(o,q,state.speed*dt);
+      if(leg==='arrived'){
         // CTaskSimpleStandStill starts an idle blend at 8/s. The outgoing locomotion still carries the ped forward.
         const x=(q.x-previousPosition.x)/dt,z=(q.z-previousPosition.z)/dt;
         if(x||z)p.routeStop={x,z,remaining:1/NODE_ROUTE_STOP_BLEND};
         this.startNextOrder(p);
-       }else{
-        if(++o.at>=o.points.length){const plan=this.planNodeRoute(p,o.target,{keepNodesHeadingAway:o.keepNodesHeadingAway,currentNode:o.nodes[o.points.length-1]});Object.assign(o,{points:plan.points,nodes:plan.nodes,lastIsTarget:plan.lastIsTarget,at:plan.resumeAt,pointRadius:plan.pointRadius});}
-        o.corner=this.routeCorner(p,o);
-       }
+      }else if(typeof leg!=='number'){
+        if(leg==='replan'&&!installRoutePlan(o,this.planNodeRoute(p,o.target,{keepNodesHeadingAway:o.keepNodesHeadingAway,currentNode:o.nodes[o.at-1]})))
+         this.startNextOrder(p);
+        else o.corner=this.routeCorner(p,o);
       }else{
        ({x:dx,z:dz}=this.roundCars(p,point,cars));
-       const moveState=last?goToPointMoveState(o.moveState,distance,FOLLOW_NODE_SLOW_DOWN_DISTANCE):o.moveState;
+       const moveState=leg,gx=point.x-q.x,gz=point.z-q.z;
        orderSpeed=moveState>=7?p.sprintSpeed:moveState>=5?p.runSpeed:p.walkSpeed;
        // CTaskSimpleGoToPointFine round a sharp corner (blending on): the move ratio eases down near the point.
-       const ratio=!last&&o.corner?cornerMoveRatio(o.corner,gx*gx+gz*gz+(q.y+PED_ORIGIN_HEIGHT-point.y)**2,o.moveState):undefined;
+       const ratio=o.corner?cornerMoveRatio(o.corner,gx*gx+gz*gz+(q.y+PED_ORIGIN_HEIGHT-point.y)**2,o.moveState):undefined;
        if(ratio!==undefined)orderSpeed=ratio<=2?p.walkSpeed+(p.runSpeed-p.walkSpeed)*(ratio-1):p.runSpeed+(p.sprintSpeed-p.runSpeed)*(ratio-2);
       }
      }
