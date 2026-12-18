@@ -2161,6 +2161,10 @@ async function boot() {
   sim.taxiBoost=()=>!!mission?.runtime.game.cheats.isActive(CHEAT_ALL_TAXIS_NITRO);
   sim.neverTired=()=>!!mission?.runtime.game.playerInfo.doesNotGetTired;
   sim.indoors=()=>render.lighting.area!==0;
+  sim.canSeparateCar=handle=>{
+    const car=fleet?.carByBody(handle);
+    return !!car&&!car.frozen&&!car.occupied&&car.recordingSlot<0;
+  };
   // CPlayerInfo::m_bFastReload, which SET_PLAYER_FAST_RELOAD sets on the script's player info.
   weapons.inventory.fastReload=()=>!!mission?.runtime.game.playerInfo.fastReload;
   // CStats::GetPercentageProgress: STAT_PROGRESS_MADE over a constant 187, whatever SET_PROGRESS_TOTAL said.

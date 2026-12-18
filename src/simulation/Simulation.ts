@@ -585,6 +585,29 @@ export class Simulation {
   get playerStandingOnEntity() { return this.player.grounded && !!this.standingOnBody(); }
   /** The last collision push was blocked, as CEntity::m_bIsStuck. */
   playerStuck = false;
+  canSeparateCar?:(handle:number)=>boolean;
+  /** A car can coast into the player's capsule during a knockdown.
+   * Once wedged against a fixed wall, even an outward sweep can return
+   * zero. Resolve the overlap through the free body, keeping both solids. */
+  private separateStoppedCar(hits:ReadonlySet<number>){
+    if(!this.canSeparateCar)return;
+    const capsule=this.playerCollider,center=capsule.translation(),rotation=capsule.rotation();
+    let deepest: {body:RAPIER.RigidBody;normal:RAPIER.Vector3;depth:number}|undefined;
+    for(const handle of hits){
+      const collider=this.world.getCollider(handle),body=collider?.parent();
+      if(!body?.isDynamic()||!this.canSeparateCar(body.handle))continue;
+      const v=body.linvel();
+      if(Math.hypot(v.x,v.y,v.z)>1)continue;
+      const hit=collider.contactShape(capsule.shape,center,rotation,0);
+      if(!hit||Math.abs(hit.normal1.y)>.35||-hit.distance<=(deepest?.depth??.02))continue;
+      deepest={body,normal:hit.normal1,depth:-hit.distance};
+    }
+    if(!deepest)return;
+    const {body,normal,depth}=deepest,v=body.linvel();
+    // Cap separating speed, including any existing outward movement.
+    const delta=Math.min(.75,depth*8)+v.x*normal.x+v.z*normal.z;
+    if(delta>0)body.applyImpulse({x:-normal.x*delta*body.mass(),y:0,z:-normal.z*delta*body.mass()},true);
+  }
   /** CEventHandler::ComputeVehicleDiedResponse (0x4BA8B0) assigns zero
    * health directly. This event is not an armour/stat-scaled damage hit.
    * Dying tasks and bike knock-off retain their separate coverage limits. */
@@ -788,6 +811,8 @@ export class Simulation {
     pushing.clear();
     this.lastMove = { hits: [...resolved.hits], velocity: { x: dt > 0 ? requested.x / dt : 0, z: dt > 0 ? requested.z / dt : 0 } };
     const movement = resolved.movement;
+    if(wasGrounded&&!launched&&!this.knockdown&&dt>0&&Math.hypot(requested.x,requested.z)>.5*dt&&
+       Math.hypot(movement.x,movement.z)<.05*dt&&resolved.hits.size)this.separateStoppedCar(resolved.hits);
     // CEntity::m_bIsStuck stand-in: a push the character controller could not carry out.
     this.playerStuck = pushSpeed > 1 && (movement.x * push.x + movement.z * push.z) / pushSpeed < .25 * pushSpeed * dt;
     // Authored decay shared with pedestrian impulses (exp(-5 t)).
