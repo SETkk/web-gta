@@ -315,6 +315,17 @@ describe('the peds a script creates before the browser can load them',()=>{
   expect(peds.exists(handle)).toBe(true);
  });
 
+ test('a holstered weapon stays off the actor through seat changes',async()=>{
+  const {pool:peds,settle}=pool(),h=peds.create(7,'FAM1',{x:1,y:2,z:3});
+  await settle();
+  peds.setWeapon(h,29,37,true);
+  peds.warpIntoCar(h,1024,0);await settle();
+  expect(peds.entity(h)?.weapon).toBeUndefined();
+  peds.detachFromCar(h,{x:2,y:3,z:4});await settle();
+  expect(peds.entity(h)?.weapon).toBeUndefined();
+  expect(peds.weaponOf(h)).toEqual({type:29,ammo:37,holstered:true});
+ });
+
  test('a ped carries its remaining ammo through both seat rebuilds',async()=>{
   const {pool:peds,settle}=pool(),h=peds.create(7,'FAM1',{x:1,y:2,z:3});
   await settle();

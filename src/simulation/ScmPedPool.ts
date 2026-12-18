@@ -79,7 +79,7 @@ interface ScriptPed{pedType:number;model?:number|string;position:{x:number;y:num
   * out of a car carries it on: CPed is one object in SA, in its car or out of it. */
  accuracy?:number;shootingRate?:number;invulnerable?:boolean;proofs?:ScmPedProofs;
  /** The weapon GIVE_WEAPON_TO_CHAR gave it (a browser ped carries one), which it still holds out of the car. */
- weapon?:{type:number;ammo:number};
+ weapon?:{type:number;ammo:number;holstered?:boolean};
  /** Body state waiting for the latest seat or foot model to arrive. */
  carried?:unknown;
 }
@@ -346,7 +346,7 @@ export class ScmPedPool<Ped>{
   said.dead=health<=0;
   said.armour=this.armourOf(handle);
   said.area=this.storedArea(handle);
-  if(this.host.weaponOf)said.weapon=this.pool.read(handle,this.host.weaponOf,()=>said.weapon);
+  if(this.host.weaponOf&&!said.weapon?.holstered)said.weapon=this.pool.read(handle,this.host.weaponOf,()=>said.weapon);
   this.pool.replace(handle,spawn);
   this.pool.apply(handle,ped=>{
    if(said.area!==undefined)this.host.setArea?.(ped,said.area);
@@ -360,13 +360,16 @@ export class ScmPedPool<Ped>{
    if(said.invulnerable!==undefined)this.host.setInvulnerable(ped,said.invulnerable);
    if(said.proofs)this.host.setProofs(ped,said.proofs);
    if(said.animGroup)this.host.setAnimGroup?.(ped,said.animGroup);
-   if(said.weapon)this.host.giveWeapon?.(ped,said.weapon.type,said.weapon.ammo);
+   if(said.weapon&&!said.weapon.holstered)this.host.giveWeapon?.(ped,said.weapon.type,said.weapon.ammo);
    then?.(ped);
   });
  }
  /** GIVE_WEAPON_TO_CHAR, kept for the body built when the ped gets in or out of a car (SWEET1's Sweet takes his spray
   * can into the car and sprays with it once out). */
- setWeapon(handle:number,weaponType:number,ammo:number){const said=this.said.get(handle);if(said)said.weapon={type:weaponType,ammo};}
+ setWeapon(handle:number,weaponType:number,ammo:number,holstered=false){
+  const said=this.said.get(handle);
+  if(said)said.weapon=holstered?{type:weaponType,ammo,holstered}:{type:weaponType,ammo};
+ }
  /** The weapon the script last gave the ped, which it holds in a car as out of it. */
  weaponOf(handle:number){return this.said.get(handle)?.weapon;}
  /** REMOVE_WEAPON_FROM_CHAR (that weapon only) and REMOVE_ALL_CHAR_WEAPONS (none given). */

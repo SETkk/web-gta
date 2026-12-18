@@ -1506,8 +1506,8 @@ export class ScmMission {
    // CEntity::m_nAreaCode. A ped a script made belongs to the area it was told to, which is the ordinary
    // world until SET_CHAR_AREA_VISIBLE says otherwise.
    pedAreaCode:handle=>handle===PLAYER_PED_HANDLE?this.world.playerPed().areaCode:this.peds.areaOf(handle),
-   pedHasWeapon:(handle,type)=>handle===PLAYER_PED_HANDLE?this.world.playerPed().weapons.carried.includes(type):this.world.scriptPedWeapon(this.livePed(handle))?.type===type,
-   // The one weapon a browser ped carries is its active one; whether it is melee is the catalog's answer.
+   pedHasWeapon:(handle,type)=>handle===PLAYER_PED_HANDLE?this.world.playerPed().weapons.carried.includes(type):this.carriedPedWeapon(handle)?.type===type,
+   // The actor holds only the selected weapon. Inventory queries include a holstered weapon.
    pedActiveWeapon:handle=>handle===PLAYER_PED_HANDLE?this.world.playerPed().weapons.active:this.world.scriptPedActiveWeapon(this.livePed(handle)),
    pedIsShooting:handle=>handle===PLAYER_PED_HANDLE?this.world.playerPed().shooting:this.world.scriptPedShooting(this.livePed(handle)),
    playerIsTargettingPed:(_player,handle)=>handle!==PLAYER_PED_HANDLE&&this.world.playerMouseTargets(this.livePed(handle)),
@@ -1531,21 +1531,34 @@ export class ScmMission {
     this.world.clearPedWeapons(handle===PLAYER_PED_HANDLE?undefined:this.livePed(handle));
     if(handle!==PLAYER_PED_HANDLE)this.peds.clearWeapon(handle);
    },
-   setPedCurrentWeapon:(handle,weaponType)=>{if(handle===PLAYER_PED_HANDLE)this.world.setPlayerCurrentWeapon?.(weaponType);},
+   setPedCurrentWeapon:(handle,weaponType)=>{
+    if(handle===PLAYER_PED_HANDLE){this.world.setPlayerCurrentWeapon?.(weaponType);return;}
+    // MUSIC1 arms the dancers and selects fists in the same script tick. Take
+    // the weapon off the actor so a pending model load cannot equip it later.
+    const stored=this.peds.weaponOf(handle);
+    if(stored?.holstered){
+     if(weaponType===stored.type)adapter.givePedWeapon!(handle,stored.type,stored.ammo);
+    }else if(weaponType===0&&this.world.clearPedWeapon&&this.peds.exists(handle)){
+     const ped=this.livePed(handle),held=this.world.scriptPedWeapon(ped);
+     if(!held?.type)return;
+     this.world.clearPedWeapon(ped,held.type);
+     this.peds.setWeapon(handle,held.type,held.ammo,true);
+    }
+   },
    setPedAmmo:(handle,weaponType,ammo)=>{
     if(handle===PLAYER_PED_HANDLE){this.host('setPlayerAmmo','SET_CHAR_AMMO')(weaponType,ammo);return;}
-    const held=this.world.scriptPedWeapon(this.livePed(handle));
-    if(held?.type===weaponType)this.world.setScriptPedAmmo(this.livePed(handle),ammo);
+    const held=this.carriedPedWeapon(handle);
+    if(held?.type===weaponType)this.updatePedAmmo(handle,ammo);
    },
    addAmmoToPed:(handle,weaponType,ammo)=>{
     if(handle===PLAYER_PED_HANDLE){this.host('addPlayerAmmo','ADD_AMMO_TO_CHAR')(weaponType,ammo);return;}
-    const held=this.world.scriptPedWeapon(this.livePed(handle));
-    if(held?.type===weaponType)this.world.setScriptPedAmmo(this.livePed(handle),held.ammo+ammo);
+    const held=this.carriedPedWeapon(handle);
+    if(held?.type===weaponType)this.updatePedAmmo(handle,held.ammo+ammo);
    },
    // GetAmmoInCharWeapon: the total ammo of the ped's weapon of that type, 0 without one (the player's from his slots).
    pedWeaponAmmo:(handle,weaponType)=>{
     if(handle===PLAYER_PED_HANDLE){const w=this.world.playerPed().weapons;return w.carried.includes(weaponType)?w.ammo?.[weaponType]??0:0;}
-    const held=this.world.scriptPedWeapon(this.livePed(handle));
+    const held=this.carriedPedWeapon(handle);
     return held?.type===weaponType?held.ammo:0;
    },
    // CPedIntelligence::ClearTasks, and its immediate form, which the browser cannot tell apart: a ped with no
@@ -5148,6 +5161,15 @@ export class ScmMission {
  }
  private pedDoor(handle:number){
   return handle===PLAYER_PED_HANDLE?this.world.playerEntryExit?.():this.peds.entryExitOf(handle);
+ }
+ private carriedPedWeapon(handle:number){
+  const stored=this.peds.weaponOf(handle);
+  return stored?.holstered?stored:this.world.scriptPedWeapon(this.livePed(handle));
+ }
+ private updatePedAmmo(handle:number,ammo:number){
+  const stored=this.peds.weaponOf(handle);
+  if(stored?.holstered)stored.ammo=ammo;
+  else this.world.setScriptPedAmmo(this.livePed(handle),ammo);
  }
  private livePed(handle:number){
   const ped=this.peds.entity(handle);

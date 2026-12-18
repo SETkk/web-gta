@@ -4189,7 +4189,7 @@ export class WorldPedestrians {
   * goes back to the wander a street ped does unasked. */
  /** CPed::ClearWeapon on a street or script ped: it carries one weapon, which goes only if it is that one. */
  clearWeapon(ped:Pedestrian,weaponType:number){
-  const held=ped.weapon?.info.type??ped.weaponType;if(held!==weaponType)return;
+  const held=ped.weaponType??ped.weapon?.info.type;if(held!==weaponType)return;
   ped.gun?.dispose();ped.gun=undefined;ped.weapon=undefined;ped.weaponType=undefined;ped.totalAmmo=undefined;ped.gunState=undefined;
  }
  /** CPedPlacement::FindZCoorForPed then SetPosn: the highest ground under two probes from half a unit above the
