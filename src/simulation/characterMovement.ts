@@ -141,7 +141,22 @@ function retryFloorContact(controller:RAPIER.KinematicCharacterController,collid
 function moveOnce(controller: RAPIER.KinematicCharacterController, collider: RAPIER.Collider, desired: RAPIER.Vector3, hits: Set<number> | undefined, filter?: ColliderFilter) {
   if (desired.y >= 0 || (desired.x === 0 && desired.z === 0)) {
     controller.computeColliderMovement(collider, desired, undefined, undefined, filter);sweptColliders(controller, hits, desired);
-    return { movement: controller.computedMovement(), grounded: controller.computedGrounded(), hits: hits ?? NO_HITS };
+    const movement = controller.computedMovement();
+    // At map edges a rounded capsule position can sit just inside the wall margin.
+    // If gravity spent its entire sweep on the same vertical face, let Rapier
+    // sweep away from it by 2 mm while falling. Keep all obstacles in the query.
+    if (desired.y < 0 && movement.y === 0 && !controller.computedGrounded() && controller.numComputedCollisions() >= 2) {
+      const first = controller.computedCollision(0);
+      const last = controller.computedCollision(controller.numComputedCollisions() - 1);
+      if (first?.toi === 0 && last?.toi === 0 && first.collider === last.collider &&
+          Math.abs(first.normal1.y) < .001 && first.normal1.x * last.normal1.x + first.normal1.z * last.normal1.z > .999) {
+        const away = { x: first.normal1.x * .002, y: desired.y, z: first.normal1.z * .002 };
+        controller.computeColliderMovement(collider, away, undefined, undefined, filter);
+        sweptColliders(controller, hits, away);
+        return { movement: controller.computedMovement(), grounded: controller.computedGrounded(), hits: hits ?? NO_HITS };
+      }
+    }
+    return { movement, grounded: controller.computedGrounded(), hits: hits ?? NO_HITS };
   }
   controller.computeColliderMovement(collider, { x: desired.x, y: 0, z: desired.z }, undefined, undefined, filter);sweptColliders(controller, hits, desired);
   const lateral = controller.computedMovement();

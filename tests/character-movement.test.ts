@@ -404,3 +404,26 @@ test('a fallen pedestrian cannot trap the player against a doorway wall', () => 
   expect(sim.player.grounded).toBe(true);
   expect(fallen.isEnabled()).toBe(true);
 });
+
+test('a jump against the closed Ocean Docks gate falls back to the pavement', () => {
+  setup('box');
+  // Gate transform and airborne capsule recorded at the RYDER2 entrance.
+  const x = 2720.22119140625, z = 2404.01904296875;
+  const gate = sim.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()
+    .setTranslation(2720.623046875,13.98900032043457,2405.431884765625));
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(.0777588039636612,4.213685989379883,1.3217685222625732)
+    .setTranslation(.000732421875,.015358924865723,-.007080078125)
+    .setRotation({x:-Math.SQRT1_2,y:0,z:0,w:Math.SQRT1_2}),gate);
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(10,.5,10).setTranslation(x,11.96,z));
+  sim.placePlayerFeet(x,13.918591499328613-.9,z);
+  sim.player.grounded = false;
+  sim.world.step();
+  advance(45,0,0);
+  expect(sim.player.grounded).toBe(true);
+  expect(sim.player.position.y).toBeCloseTo(12.46,1);
+  expect(sim.player.position.x).toBeCloseTo(x,2);
+  advance(30,.04,0);
+  expect(sim.player.position.x).toBeLessThan(x+.005);
+  advance(30,-.04,0);
+  expect(sim.player.position.x).toBeLessThan(x-1);
+});
