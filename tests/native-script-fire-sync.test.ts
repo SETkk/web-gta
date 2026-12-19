@@ -11,15 +11,18 @@ test('the browser keeps one fire for each of the script’s and lets it go with 
  expect(burning[0].script).toBe(true);
  expect(burning[0].position).toEqual(at(10));
  expect(burning[0].generations).toBe(5);
- // A script fire burns until its record says otherwise, not on a timer of the browser's own.
- expect(burning[0].timeToBurn).toBe(Number.POSITIVE_INFINITY);
+ // CFire::ProcessFire protects a script fire even after its burn clock has expired.
+ expect(burning[0].timeToBurn).toBe(0);
+ fires.update({nowMs:60000,timeStep:1,random:()=>.9,cameraPosition:at(200),targetPosition:()=>undefined});
+ expect(burning[0].active).toBe(true);
+ const serial=burning[0].fxSerial;
 
  // The same record again moves the fire rather than making a second.
  fires.syncScriptFires([{key:3,position:at(20),strength:2,generations:5}]);
  expect(fires.active.length).toBe(1);
  expect(fires.active[0].position).toEqual(at(20));
  // A change of strength asks the effect to be rebuilt, as CreateFxSysForStrength would.
- expect(fires.active[0].fxSerial).toBeGreaterThan(burning[0].fxSerial-1);
+ expect(fires.active[0].fxSerial).toBeGreaterThan(serial);
 
  // A second record takes a second slot; dropping the first puts only that one out.
  fires.syncScriptFires([{key:3,position:at(20),strength:2,generations:5},{key:8,position:at(30),strength:1,generations:1}]);
@@ -84,4 +87,48 @@ test('a script fire on the player becomes his fire and follows him',async()=>{
  const self={runtime:{game:{fires:{fires:[fire]}}},world:{playerPed:()=>({position:{x:7,y:8,z:9}})}};
  expect((ScmMission.prototype as any).scriptFires.call(self)).toEqual([{key:0,position:{x:7,y:8,z:9},strength:1,generations:0,player:true}]);
  expect(fire.position).toEqual({x:7,y:8,z:9});
+});
+
+test('slot reuse between syncs starts a fresh fire and ignores delayed water feedback',async()=>{
+ const {ScmMission}=await import('../src/simulation/ScmMission');
+ const {ScmFires}=await import('../src/engine/ScmFires');
+ const fires=new ScmFires(),world=new NativeFireManager();
+ const mission=Object.assign(Object.create(ScmMission.prototype),{runtime:{game:{fires}}}) as InstanceType<typeof ScmMission>;
+ const handle=fires.startScriptFire(at(4),3,0);
+ world.syncScriptFires(mission.scriptFires());
+ world.extinguishPointWithWater(at(4),1,1,1);
+ fires.removeScriptFire(handle);
+ const next=fires.startScriptFire(at(8),3,0);
+ world.syncScriptFires(mission.scriptFires());
+ expect(world.active[0].strength).toBe(3);
+ mission.scriptFiresWentOut([handle]);
+ expect(fires.exists(next)).toBe(true);
+ mission.scriptFiresWentOut([next]);
+ expect(fires.isExtinguished(next)).toBe(true);
+});
+
+test('clearing the world releases script mappings before ordinary fires reuse the pool',()=>{
+ const world=new NativeFireManager();
+ world.syncScriptFires([{key:2,position:at(3),strength:1,generations:0}]);
+ world.clear();
+ world.startFire(at(6),500,1,{nowMs:0,random:()=>0});
+ world.syncScriptFires([]);
+ expect(world.active.map(f=>f.position)).toEqual([at(6)]);
+});
+
+test('a script fire can reclaim an ordinary first-generation fire in a full world',()=>{
+ const world=new NativeFireManager();
+ for(let i=0;i<world.fires.length;i++)world.startFire(at(i),1000,0,{nowMs:0,random:()=>0});
+ world.syncScriptFires([{key:1,position:at(70),strength:3,generations:1}]);
+ expect(world.fires[0]).toMatchObject({script:true,active:true,position:at(70)});
+ expect(world.active.length).toBe(world.fires.length);
+});
+
+test('a world fire reusing an extinguished slot survives the next script sync',()=>{
+ const world=new NativeFireManager();
+ world.syncScriptFires([{key:1,position:at(3),strength:1,generations:0}]);
+ world.extinguishPoint(at(3),1);
+ world.startFire(at(7),1000,1,{nowMs:0,random:()=>0});
+ world.syncScriptFires([]);
+ expect(world.active.map(f=>f.position)).toEqual([at(7)]);
 });

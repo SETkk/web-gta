@@ -57,3 +57,15 @@ describe('CTheScripts\' script spheres',()=>{
   expect(drawn).toEqual([[1,2,13,1.5]]);
  });
 });
+
+test('a reused script slot restarts after the signed 16-bit sentinel',()=>{
+ const pool=new ScmScriptSpheres();
+ pool.spheres[0].uniqueId=0xfffd;
+ const first=pool.add(1,{x:0,y:0,z:0},1);
+ expect(first>>>16).toBe(0xfffe);
+ pool.remove(first);
+ const next=pool.add(2,{x:0,y:0,z:0},1);
+ expect(next>>>16).toBe(1);
+ expect(pool.index(first)).toBe(-1);
+ expect(pool.index(next)).toBe(0);
+});

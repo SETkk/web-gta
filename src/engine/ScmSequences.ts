@@ -1,3 +1,4 @@
+import {scriptThingHandle} from './scriptThingHandle';
 import {requireAsset} from '../assets/binary';
 import type {ScmScriptedTask} from './ScmThread';
 /* CTaskSequences and the container half of CTaskComplexSequence, pinned gta-reversed ead3051
@@ -50,9 +51,9 @@ export class ScmSequences {
   * start again at 1; the id is an int16). */
  private newHandle(slot:number){
   this.scriptUsed[slot]=true;
-  const id=this.scriptIds[slot],next=id===-1||id===-2?1:(id+1)<<16>>16;
-  this.scriptIds[slot]=next;
-  return (next<<16|slot)|0;
+  const {handle,referenceIndex}=scriptThingHandle(slot,this.scriptIds[slot]);
+  this.scriptIds[slot]=referenceIndex<<16>>16;
+  return handle;
  }
  /** CTheScripts::GetActualScriptThingIndex for a sequence: the slot a handle names, or -1 when it names none (-1
   * itself, a slot the script let go, or an older handle to a slot used again since). */

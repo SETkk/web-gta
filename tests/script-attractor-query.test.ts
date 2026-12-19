@@ -213,3 +213,17 @@ test.each([false,true])('mission retirement releases CASINO6’s effect and pres
  expect(w.addAttractor!(0,0,0,0,0,sequence)).toBe(0x30001);
  expect(m.snapshot().gaveUp).toEqual([]);
 });
+
+test('map registration includes the scripted approach before arrival and excludes rejected or released peds',()=>{
+ const {w,a,ha,hb,attr,query,arrive}=setup();
+ w.taskUseAttractor!(ha,attr);
+ expect(w.pedUsesMapAttractor!(ha)).toBe(true);
+ expect(query(0,ha)).toBe(false);
+ w.taskUseAttractor!(hb,attr);
+ expect(w.pedUsesMapAttractor!(hb)).toBe(false);
+ arrive(a);
+ expect(w.pedUsesMapAttractor!(ha)).toBe(true);
+ expect(query(0,ha)).toBe(true);
+ a.running=false;
+ expect(w.pedUsesMapAttractor!(ha)).toBe(false);
+});

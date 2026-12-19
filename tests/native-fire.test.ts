@@ -141,3 +141,12 @@ describe('a burning vehicle\'s effect',()=>{
   expect(fire.position).toEqual({x:5,y:5,z:0});expect(fire.fxPosition).toBeUndefined();
  });
 });
+
+it('the fixed player burn duration leaves the next random draw for a vehicle',()=>{
+ const pool=new NativeFireManager(),at={x:0,y:0,z:0};
+ let draws=0;
+ const clock={nowMs:0,random:()=>++draws*.25};
+ pool.startFireOn({kind:'player',key:1},at,1000,1,clock);
+ const car=pool.startFireOn({kind:'vehicle',key:2},at,1000,1,clock);
+ expect([draws,car?.timeToBurn]).toEqual([1,3249]);
+});

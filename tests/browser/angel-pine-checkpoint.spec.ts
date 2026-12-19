@@ -126,3 +126,25 @@ test('Badlands keeps the pending phone call, then restores the answered Catalina
  },undefined,{timeout:20000});
  expect((await read()).passes).toBe(28);
 });
+
+test('a later campaign counter and the Angel Pine save thread survive a disc save and reload',async({page})=>{
+ test.setTimeout(120000);
+ page.on('console',msg=>{if(msg.type()==='error')console.log(msg.text().slice(0,550));});
+ await startAtPine(page,13);
+ const disc=await page.evaluate(()=>{
+  const r=(window as any).__game.missionForProfiling().runtime;
+  // Stage a value outside the early checkpoint schema without running another mission.
+  r.globals.setInt32(1972,2,true);
+  r.game.stats.set(147,32);
+  return r.game.pickups.at(r.globals.getInt32(3512,true)).position;
+ });
+ await saveAtDisc(page,disc);
+ expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('web-gta.progress.v1')!).savedLocation.campaign?.version)).toBe(1);
+ await page.reload();await play(page);
+ await expect.poll(()=>page.evaluate(()=>{
+  const g=(window as any).__game,r=g.missionForProfiling().runtime;
+  return {stage:r.globals.getInt32(1972,true),passes:r.game.stats.get(147),busy:r.playerOnAMission(),
+   saves:r.active.filter(({thread}:any)=>thread.name==='PSAVE1').length,
+   disc:r.game.pickups.at(r.globals.getInt32(3512,true))?.position,faults:g.state().subsystemFaults};
+ }),{timeout:12000}).toMatchObject({stage:2,passes:32,busy:false,saves:1,disc,faults:[]});
+});

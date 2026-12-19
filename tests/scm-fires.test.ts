@@ -65,7 +65,8 @@ describe('script fires',()=>{
   expect(extra).toBeGreaterThan(0);
   expect(fires.active).toBe(MAX_NUM_FIRES);
   expect(ScmFires.indexOf(extra)).toBe(0);
-  expect(fires.coords(handles[0])).toEqual({x:99,y:0,z:0});
+  expect(fires.coords(handles[0])).toBeUndefined();
+  expect(fires.coords(extra)).toEqual({x:99,y:0,z:0});
  });
 
  test('clearing the flags leaves the fires burning, and removing them all does not',()=>{
@@ -100,11 +101,80 @@ describe('script fires',()=>{
   runOne(thread);
   expect(game.fires.active).toBe(1);
   const destination=instruction.parameters[5];
-  const handle=destination.type===2
-   ?new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getInt32(destination.value as number,true)
-   :thread.locals.getInt32((destination.value as number)*4,true);
+  // The first START_SCRIPT_FIRE writes a local array element (type 8).
+  const handle=thread.readInt(destination);
+  expect(handle).toBe(2<<16);
   expect(game.fires.exists(handle)).toBe(true);
   const size=instruction.parameters[4].value as number;
   expect(game.fires.fires[ScmFires.indexOf(handle)].strength).toBe(size);
  });
+});
+
+test('reigniting a vehicle replaces its fire and leaves the old handle harmless',()=>{
+ const fires=new ScmFires(),at={x:1,y:2,z:3};
+ const first=fires.startScriptFire(at,1,0,undefined,17);
+ const second=fires.startScriptFire(at,2,0,undefined,17);
+ expect(fires.active).toBe(1);
+ expect(fires.exists(first)).toBe(false);
+ expect(fires.isExtinguished(first)).toBe(true);
+ fires.setAudio(first,false);
+ fires.removeScriptFire(first);
+ expect(fires.exists(second)).toBe(true);
+ expect(fires.fires[ScmFires.indexOf(second)].makesNoise).toBe(true);
+});
+
+test('stale fire commands cannot remove a new occupant of the same slot',()=>{
+ const fires=new ScmFires();
+ const first=fires.startScriptFire({x:0,y:0,z:0},1,0);
+ fires.removeScriptFire(first);
+ const next=fires.startScriptFire({x:4,y:0,z:0},1,0);
+ fires.removeScriptFire(first);
+ expect(fires.exists(next)).toBe(true);
+});
+
+test('script range and area queries include ordinary world fires exactly once',async()=>{
+ const {NativeFireManager}=await import('../src/combat/nativeFire');
+ const {scmOpcode}=await import('../src/engine/scmOpcodes');
+ const worldFires=new NativeFireManager(),game=new ScmGameState(),point={x:0,y:0,z:0};
+ worldFires.startFire({x:1,y:0,z:10},1000,0,{nowMs:0,random:()=>0});
+ worldFires.startFire({x:1,y:0,z:0},1000,0,{nowMs:0,random:()=>0});
+ const key=game.fires.startScriptFire(point,1,0);
+ worldFires.syncScriptFires([{key,position:point,strength:1,generations:0}]);
+ const query=(name:string,values:number[])=>{
+  const code=new Uint8Array(128),view=new DataView(code.buffer);
+  view.setUint16(0,scmOpcode(name),true);
+  let offset=2;
+  for(const value of values){code[offset++]=6;view.setFloat32(offset,value,true);offset+=4;}
+  code.set([2,100,0],offset);
+  const host:ScmThreadHost={startScript(){},game,world:{fade(){},worldFires}};
+  runOne(new ScmThread(code,0,0,undefined,host));
+  return view.getInt32(100,true);
+ };
+ expect(query('GET_NUMBER_OF_FIRES_IN_RANGE',[0,0,0,1])).toBe(2);
+ expect(query('GET_NUMBER_OF_FIRES_IN_AREA',[-1,-1,-1,1,1,1])).toBe(1);
+});
+
+test('the generation limit and requested spread count are bytes before comparison',()=>{
+ const fires=new ScmFires();
+ const h=fires.startScriptFire({x:0,y:0,z:0},1,100);
+ expect(fires.fires[ScmFires.indexOf(h)].generationsAllowed).toBe(63);
+});
+
+test('clearing ownership transfers a weakened fire to the world until it burns out',async()=>{
+ const {NativeFireManager}=await import('../src/combat/nativeFire');
+ const {scmOpcode}=await import('../src/engine/scmOpcodes');
+ const game=new ScmGameState(),worldFires=new NativeFireManager(),point={x:0,y:0,z:0};
+ const key=game.fires.startScriptFire(point,2,0);
+ worldFires.syncScriptFires([{key,position:point,strength:2,generations:0}]);
+ worldFires.extinguishPointWithWater(point,1,1,1);
+ game.fires.startScriptFire({x:2,y:0,z:0},1,0);
+ const code=new Uint8Array(32);
+ new DataView(code.buffer).setUint16(0,scmOpcode('CLEAR_ALL_SCRIPT_FIRE_FLAGS'),true);
+ runOne(new ScmThread(code,0,0,undefined,{startScript(){},game,world:{fade(){},worldFires}}));
+ worldFires.syncScriptFires([]);
+ expect(worldFires.numFiresInRange(point,5)).toBe(2);
+ expect(game.fires.nonScript).toBe(0);
+ expect(worldFires.active[0].strength).toBe(1);
+ worldFires.update({nowMs:100,timeStep:1,random:()=>.9,cameraPosition:point,targetPosition:()=>undefined});
+ expect(worldFires.active).toHaveLength(0);
 });

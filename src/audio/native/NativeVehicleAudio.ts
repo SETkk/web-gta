@@ -41,8 +41,8 @@ const BOAT={engine:2,distant:3,waterSkim:6} as const;
 const CFG={
  freqUnderwaterFactor:.7,idRollOff:2,
  train:{
-  tram:{engineRollOff:4,trackRollOff:5,track:{volBase:10,frqMin:.8,frqMax:1.2},engine:{frqMin:.9,frqMax:1.1,frqSlopeFactor:-.35}},
-  generic:{engineRollOff:4.5,trackRollOff:4.5,track:{volBase:6,frqMin:.8,frqMax:1.2},engine:{frqMin:.8,frqMax:1.2,frqSlopeFactor:-.6}}},
+  tram:{engineRollOff:4,trackRollOff:5,track:{volBase:10,frqMin:.8,frqMax:1.2},engine:{volBase:11,frqMin:.9,frqMax:1.1,frqSlopeFactor:-.35}},
+  generic:{engineRollOff:4.5,trackRollOff:4.5,track:{volBase:6,frqMin:.8,frqMax:1.2},engine:{volBase:0,frqMin:.8,frqMax:1.2,frqSlopeFactor:-.6}}},
  boat:{engineRollOff:3.5,distantRollOff:5,waterSkimRollOff:2.5,frqEngineRollFactor:.1,frqEngineBase:.6,frqEngineOnWaterFactor:.4,frqEngineInAirFactor:.7,volBase:-3,volEngineSpeedFactor:3,
   overWater:{volBaseOfSeaplane:12,volBase:3,volUnderwaterOffset:6,frqBase:.8,frqSpeedFactor:.2,frqUnderwaterFactor:.185}},revRollOff:2,roadNoiseRollOff:3,flatTireRollOff:3,reverseGearRollOff:1,volOffsetOnGround:1.5,rotorVolTiltFactor:.67,
  gasPedal:{stepDown:.07,stepUp:.09},flatTyre:{volOffset:-9,frqGearVelocityFactor:.4},
@@ -388,6 +388,7 @@ export class NativeVehicleAudio implements NativeAudioEntity {
  // Player transitions (0x4FD0B0-0x4F5E50)
  private justWreckedVehicle(){if(this.type!==AE_VEHICLE.none&&this.type!==AE_VEHICLE.oneGear)this.cancelAllVehicleEngineSounds();this.stopNonEngineSounds();}
  private justGotOutOfVehicleAsDriver(){
+  if(this.type===AE_VEHICLE.train)this.playSkidSound(-1);
   this.playerDriverAboutToExit=false;
   if(this.type===AE_VEHICLE.car||this.type===AE_VEHICLE.bike){
    this.eventVolume=this.ctx.defaultVolume(AE.generalVehicleSound)-CFG.volOffsetOnGround;this.fadeIn=this.fadeOut=1;
@@ -416,6 +417,10 @@ export class NativeVehicleAudio implements NativeAudioEntity {
    this.eventVolume=this.ctx.defaultVolume(AE.generalVehicleSound);cancelPlayerEngine();this.cancelAllVehicleEngineSounds();
    if(this.dummySlot===-1)this.dummySlot=this.demandBankSlot(this.dummyEngineBank);
    if(!this.loaded(this.playerEngineBank,SLOT.playerEngine))this.ctx.bank.loadSoundBank(this.playerEngineBank,SLOT.playerEngine);
+  }else if(this.type===AE_VEHICLE.train){
+   if(this.playerEngineBank!==-1&&!this.loaded(this.playerEngineBank,SLOT.playerEngine)){
+    cancelPlayerEngine();this.ctx.bank.loadSoundBank(this.playerEngineBank,SLOT.playerEngine);
+   }
   }else if(this.type===AE_VEHICLE.boat){
    this.eventVolume=this.ctx.defaultVolume(AE.generalVehicleSound);
    if(this.dummySlot===-1)this.dummySlot=this.demandBankSlot(this.dummyEngineBank);
@@ -433,12 +438,12 @@ export class NativeVehicleAudio implements NativeAudioEntity {
   return false;
  }
  // Surface, road noise, flat tyre and reverse sounds (0x4F8360-0x4F87D0)
- private playSkidSound(sfx:number,speed=1,volume=-100){
+ private playSkidSound(sfx:number,speed=1,volume=-100,slot:number=SLOT.vehicleGen,rollOff=2.5){
   volume+=this.eventVolume;
   if(this.surfaceSoundType===sfx){if(sfx!==-1)this.skid.updateTwinLoopSound(this.vehicle.position,volume,speed);return;}
   if(this.skid.active)this.skid.stopSoundAndForget();
   this.surfaceSoundType=sfx;
-  if(sfx!==-1){this.skid.initialise(SLOT.vehicleGen,sfx,sfx+1,200,1000);this.skid.playTwinLoopSound(this.vehicle.position,volume,speed,2.5);}
+  if(sfx!==-1){this.skid.initialise(slot,sfx,sfx+1,200,1000);this.skid.playTwinLoopSound(this.vehicle.position,volume,speed,rollOff);}
  }
  private playGeneric(kind:'road'|'flat'|'reverse',sfx:number,speed=1,volume=-100){
   volume+=this.eventVolume;
@@ -749,8 +754,7 @@ export class NativeVehicleAudio implements NativeAudioEntity {
     this.prevSpeed=speed;break;
    }
    case AE_VEHICLE.boat:this.processBoatEngine();this.processRainOnVehicle();this.processBoatMovingOverWater(speed);break;
-   // ProcessPlayerTrainBrakes follows for a player-driven train; no one drives the port's trains.
-   case AE_VEHICLE.train:this.processTrainTrackSound();this.processDummyTrainEngine();break;
+   case AE_VEHICLE.train:this.processTrainTrackSound();this.processDummyTrainEngine();if(this.isPlayerDriver)this.processPlayerTrainBrakes();break;
    case AE_VEHICLE.seaplane:this.processAircraft();this.processRainOnVehicle();this.processBoatMovingOverWater(speed);break;
    case AE_VEHICLE.special:this.processSpecialVehicle(speed);break;
   }
@@ -794,6 +798,19 @@ export class NativeVehicleAudio implements NativeAudioEntity {
   if(sound){sound.volume=volume;sound.speed=speed;return;}
   this.engineSounds[st]=this.play(slot,sfx,volume,{rollOff:st===BICYCLE.tyre?2.5:1.5,speed,flags:SOUND.requestUpdates});
  }
+ private trainAcceleration(speed:number){
+  const [accelerate,brake]=this.accelAndBrake();
+  return Math.abs(speed)<.001?accelerate-brake:speed<0?-brake:accelerate;
+ }
+ /** CAEVehicleAudioEntity::ProcessPlayerTrainBrakes (0x500AB0) uses the signed acceleration factor. */
+ private processPlayerTrainBrakes(){
+  const t=this.vehicle.train;
+  if(!t?.front||t.notOnARailRoad){this.playSkidSound(-1);return;}
+  if(this.playerEngineBank!==-1&&!this.loaded(this.playerEngineBank,SLOT.playerEngine))return;
+  const cfg=this.trainConfig.engine,speed=t.clockwise?-t.speed:t.speed,sf=Math.min(Math.abs(speed),1);
+  const volume=this.trainAcceleration(speed)*clamp((sf-.001)/.099,0,1);
+  this.playSkidSound(0,lerp(cfg.frqMin,cfg.frqMax,sf),cfg.volBase+20*audioLog10(volume),SLOT.playerEngine,3.5);
+ }
  private get trainConfig(){return this.dummyEngineBank===BANK.tramD?CFG.train.tram:CFG.train.generic;}
  /** ProcessDummyTrainEngine (0x500710): the front carriage's engine loop, pitched by its speed and the slope; a tram's
   * swells with its speed. */
@@ -805,6 +822,7 @@ export class NativeVehicleAudio implements NativeAudioEntity {
   let speed=t.notOnARailRoad?0:t.speed;if(t.clockwise)speed=-speed;
   const sf=t.notOnARailRoad?0:clamp(Math.abs(speed),0,1);
   let volume=0;if(tram)volume+=audioLog10(sf)*20;
+  if(v.status==='player')volume+=3*this.trainAcceleration(speed);
   this.updateTrainSound(TRAIN.engine,this.dummySlot,0,lerp(cfg.frqMin,cfg.frqMax,sf)*(1+frq),volume);
  }
  /** ProcessTrainTrackSound (0x4FA3F0): every carriage's wheels on the rails, sound 2 of the dummy bank. */

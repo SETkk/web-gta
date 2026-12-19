@@ -1,3 +1,5 @@
+import {nativeDistance} from '../core/nativeDistance';
+import {wholeFrameMs} from '../core/nativeTimeStep';
 /* CTheScripts' two car watches, pinned gta-reversed (UpsideDownCarCheck.cpp and StuckCarCheck.cpp, both reversed),
  * run by CTheScripts::Process before any script, once a frame.
  * - CUpsideDownCarCheck: six slots whose clocks count the time a car has spent upside down. The script reads them
@@ -56,7 +58,7 @@ export class ScmUpsideDownCarCheck {
   for(const car of this.cars){
    if(car.handle<0)continue;
    if(world.vehicleExists?.(car.handle)){
-    if(world.vehicleIsUpsideDownForCheck?.(car.handle))car.time=(car.time+Math.trunc(timeStepMs))>>>0;
+    if(world.vehicleIsUpsideDownForCheck?.(car.handle))car.time=(car.time+wholeFrameMs(timeStepMs))>>>0;
     else car.time=0;
    }else{car.handle=-1;car.time=0;}
   }
@@ -73,12 +75,18 @@ const emptyStuckCar=():StuckCar=>({handle:-1,lastPos:{x:-5000,y:-5000,z:-5000},l
 
 export interface StuckCarWarp {stuck:boolean;flipped:boolean;inWater:boolean;nodesToCheck:number}
 
+// CStuckCarCheck stores CVector snapshots. The world may reuse its position object.
+const f=Math.fround;
+function snapshot(out:StuckCar['lastPos'],p:StuckCar['lastPos']){
+ out.x=f(p.x);out.y=f(p.y);out.z=f(p.z);
+}
 export class ScmStuckCarCheck {
  readonly cars:StuckCar[]=Array.from({length:STUCK_CAR_CHECK_SIZE},emptyStuckCar);
  /** AddCarToCheck: the first free slot, for a car that exists. */
  add(handle:number,position:{x:number;y:number;z:number},nowMs:number,stuckRadius:number,checkTime:number,warp?:StuckCarWarp){
   const car=this.cars.find(c=>c.handle===-1);if(!car)return;
-  Object.assign(car,{handle,lastPos:{...position},lastChecked:nowMs|0,stuckRadius,checkTime:checkTime>>>0,carStuck:false,
+  snapshot(car.lastPos,position);
+  Object.assign(car,{handle,lastChecked:nowMs|0,stuckRadius:f(stuckRadius),checkTime:checkTime>>>0,carStuck:false,
    warpCar:!!warp,warpIfStuck:!!warp?.stuck,warpIfFlipped:!!warp?.flipped,warpIfInWater:!!warp?.inWater,
    // An int8 in the slot.
    numberOfNodesToCheck:warp?warp.nodesToCheck<<24>>24:0});
@@ -101,13 +109,13 @@ export class ScmStuckCarCheck {
    // A car with no driver starts its clock and position again. A driven car needs a pose only when
    // the movement check is due or recovery needs the current search origin.
    if(!world.vehicleHasDriver?.(car.handle)){
-    car.lastPos={...world.vehiclePosition(car.handle)};car.lastChecked=now|0;continue;
+    snapshot(car.lastPos,world.vehiclePosition(car.handle));car.lastChecked=now|0;continue;
    }
    let position:StuckCar['lastPos']|undefined;
    if(now>((car.lastChecked+car.checkTime)>>>0)){
     position=world.vehiclePosition(car.handle);
-    const moved=Math.hypot(position.x-car.lastPos.x,position.y-car.lastPos.y,position.z-car.lastPos.z);
-    car.carStuck=moved<car.stuckRadius;car.lastPos={...position};car.lastChecked=now|0;
+    const moved=nativeDistance(position,car.lastPos);
+    car.carStuck=moved<car.stuckRadius;snapshot(car.lastPos,position);car.lastChecked=now|0;
    }
    if(!car.warpCar)continue;
    const warp=car.warpIfStuck&&car.carStuck||car.warpIfFlipped&&!!world.vehicleIsUpsideDownForCheck?.(car.handle)

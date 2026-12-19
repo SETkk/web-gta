@@ -59,17 +59,19 @@ export class ScmPads {
   this.pad(padIndex);
   requireAsset([time,frequency,shakeDelayMs,nowMs].every(Number.isFinite),'Invalid pad shake.');
   if(!this.useVibration||this.cutsceneRunning)return;
+  time=time<<16>>16;frequency&=255;
   const shake=this.shake[padIndex];
   if(!frequency){shake.duration=0;shake.frequency=0;return;}
-  if(nowMs<shake.noShakeBefore&&frequency<=shake.noShakeFrequency)return;
+  if(Math.fround(nowMs>>>0)<shake.noShakeBefore&&frequency<=shake.noShakeFrequency)return;
   if(time>shake.duration){shake.duration=time;shake.frequency=frequency;this.onShake?.(padIndex,time,frequency);}
-  shake.noShakeBefore=shakeDelayMs+nowMs;shake.noShakeFrequency=frequency;
+  shake.noShakeBefore=Math.fround((shakeDelayMs+nowMs)>>>0);shake.noShakeFrequency=frequency;
  }
  /** CPad::StartShake_Distance (0x53F9A0): a shake felt within 70 units of the camera (an explosion, the player's own
   * shot), taken up when it outlasts what is left of the running one. */
  startShakeDistance(padIndex:number,time:number,frequency:number,distanceToCamera:number){
   this.pad(padIndex);
-  if(!this.useVibration||this.cutsceneRunning||!(distanceToCamera<70))return;
+  if(!this.useVibration||this.cutsceneRunning||!(Math.fround(distanceToCamera)<70))return;
+  time=time<<16>>16;frequency&=255;
   const shake=this.shake[padIndex];
   if(!frequency){shake.duration=0;shake.frequency=0;return;}
   if(time>shake.duration){shake.duration=time;shake.frequency=frequency;this.onShake?.(padIndex,time,frequency);}

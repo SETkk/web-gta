@@ -1,8 +1,8 @@
 {
- "generated": "2026-10-22T22:16:42.533Z",
+ "generated": "2026-12-19T02:27:44.288Z",
  "reference": {
-  "path": "../../tmp/web-gta-research/reference",
-  "commit": "4281f82d8af83e14935ac84a69dfd1ceebb9f256"
+  "path": "gta-reversed",
+  "commit": "7beed6d04dc4a113dcce06e096c1d432882896de"
  },
  "totals": {
   "instructions": 416669,
@@ -10,10 +10,10 @@
   "byStatus": {
    "core": 153,
    "nop": 26,
-   "faithful": 1343,
-   "authored": 40,
-   "silent": 1,
-   "skipped": 7,
+   "faithful": 1364,
+   "authored": 27,
+   "silent": 0,
+   "skipped": 0,
    "stops": 0
   }
  },
@@ -27,10 +27,10 @@
    "byStatus": {
     "core": 12583,
     "nop": 163,
-    "faithful": 3818,
-    "authored": 21,
+    "faithful": 3821,
+    "authored": 20,
     "silent": 0,
-    "skipped": 2,
+    "skipped": 0,
     "stops": 0
    },
    "gaps": [
@@ -48,21 +48,6 @@
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
      "sites": 3
-    },
-    {
-     "name": "ACTIVATE_SAVE_MENU",
-     "status": "skipped",
-     "sites": 1
-    },
-    {
-     "name": "HAS_SAVE_GAME_FINISHED",
-     "status": "skipped",
-     "sites": 1
-    },
-    {
-     "name": "GET_RID_OF_PLAYER_PROSTITUTE",
-     "status": "authored",
-     "sites": 1
     }
    ]
   },
@@ -360,24 +345,13 @@
    "byStatus": {
     "core": 1636,
     "nop": 13,
-    "faithful": 647,
-    "authored": 2,
+    "faithful": 649,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "GET_DEBUG_CAMERA_COORDINATES",
-     "status": "authored",
-     "sites": 1
-    },
-    {
-     "name": "GET_DEBUG_CAMERA_POINT_AT",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "vidpok.scm",
@@ -405,24 +379,13 @@
    "byStatus": {
     "core": 2998,
     "nop": 177,
-    "faithful": 707,
-    "authored": 2,
+    "faithful": 709,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "GET_DEBUG_CAMERA_COORDINATES",
-     "status": "authored",
-     "sites": 1
-    },
-    {
-     "name": "GET_DEBUG_CAMERA_POINT_AT",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "wheelo.scm",
@@ -433,24 +396,13 @@
    "byStatus": {
     "core": 1539,
     "nop": 14,
-    "faithful": 363,
-    "authored": 2,
+    "faithful": 365,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "GET_DEBUG_CAMERA_COORDINATES",
-     "status": "authored",
-     "sites": 1
-    },
-    {
-     "name": "GET_DEBUG_CAMERA_POINT_AT",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "dealer.scm",
@@ -461,19 +413,13 @@
    "byStatus": {
     "core": 342,
     "nop": 4,
-    "faithful": 143,
-    "authored": 3,
+    "faithful": 146,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "SET_CHAR_WANTED_BY_POLICE",
-     "status": "authored",
-     "sites": 3
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "home_brains.scm",
@@ -614,18 +560,13 @@
    "byStatus": {
     "core": 165,
     "nop": 0,
-    "faithful": 101,
-    "authored": 28,
+    "faithful": 128,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 27
-    },
     {
      "name": "GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN",
      "status": "authored",
@@ -642,18 +583,13 @@
    "byStatus": {
     "core": 161,
     "nop": 0,
-    "faithful": 63,
-    "authored": 13,
+    "faithful": 75,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 12
-    },
     {
      "name": "GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN",
      "status": "authored",
@@ -670,18 +606,13 @@
    "byStatus": {
     "core": 91,
     "nop": 0,
-    "faithful": 45,
-    "authored": 2,
+    "faithful": 46,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN",
      "status": "authored",
@@ -698,18 +629,13 @@
    "byStatus": {
     "core": 52,
     "nop": 0,
-    "faithful": 33,
-    "authored": 5,
+    "faithful": 37,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 4
-    },
     {
      "name": "GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN",
      "status": "authored",
@@ -726,18 +652,13 @@
    "byStatus": {
     "core": 453,
     "nop": 0,
-    "faithful": 183,
-    "authored": 10,
+    "faithful": 192,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 9
-    },
     {
      "name": "GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN",
      "status": "authored",
@@ -788,18 +709,13 @@
    "byStatus": {
     "core": 50,
     "nop": 0,
-    "faithful": 24,
-    "authored": 2,
+    "faithful": 25,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN",
      "status": "authored",
@@ -833,8 +749,8 @@
    "byStatus": {
     "core": 136,
     "nop": 4,
-    "faithful": 43,
-    "authored": 3,
+    "faithful": 44,
+    "authored": 2,
     "silent": 0,
     "skipped": 0,
     "stops": 0
@@ -844,11 +760,6 @@
      "name": "GET_USER_OF_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
      "sites": 2
-    },
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
     }
    ]
   },
@@ -878,18 +789,13 @@
    "byStatus": {
     "core": 192,
     "nop": 4,
-    "faithful": 49,
-    "authored": 7,
+    "faithful": 53,
+    "authored": 3,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 4
-    },
     {
      "name": "GET_USER_OF_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -923,8 +829,8 @@
    "byStatus": {
     "core": 71,
     "nop": 4,
-    "faithful": 15,
-    "authored": 3,
+    "faithful": 16,
+    "authored": 2,
     "silent": 0,
     "skipped": 0,
     "stops": 0
@@ -934,11 +840,6 @@
      "name": "GET_USER_OF_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
      "sites": 2
-    },
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
     }
    ]
   },
@@ -951,18 +852,13 @@
    "byStatus": {
     "core": 232,
     "nop": 4,
-    "faithful": 78,
-    "authored": 2,
+    "faithful": 79,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -979,18 +875,13 @@
    "byStatus": {
     "core": 74,
     "nop": 4,
-    "faithful": 19,
-    "authored": 2,
+    "faithful": 20,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -1007,18 +898,13 @@
    "byStatus": {
     "core": 94,
     "nop": 4,
-    "faithful": 24,
-    "authored": 2,
+    "faithful": 25,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -1035,19 +921,13 @@
    "byStatus": {
     "core": 82,
     "nop": 4,
-    "faithful": 20,
-    "authored": 1,
+    "faithful": 21,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "otbtill.scm",
@@ -1058,18 +938,13 @@
    "byStatus": {
     "core": 65,
     "nop": 4,
-    "faithful": 14,
-    "authored": 2,
+    "faithful": 15,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -1086,18 +961,13 @@
    "byStatus": {
     "core": 227,
     "nop": 9,
-    "faithful": 77,
-    "authored": 2,
+    "faithful": 78,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -1114,18 +984,13 @@
    "byStatus": {
     "core": 227,
     "nop": 9,
-    "faithful": 77,
-    "authored": 2,
+    "faithful": 78,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -1142,19 +1007,13 @@
    "byStatus": {
     "core": 97,
     "nop": 4,
-    "faithful": 30,
-    "authored": 1,
+    "faithful": 31,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "pedroul.scm",
@@ -1165,19 +1024,13 @@
    "byStatus": {
     "core": 87,
     "nop": 4,
-    "faithful": 23,
-    "authored": 1,
+    "faithful": 24,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "pedcard.scm",
@@ -1188,19 +1041,13 @@
    "byStatus": {
     "core": 104,
     "nop": 4,
-    "faithful": 31,
-    "authored": 1,
+    "faithful": 32,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "pedslot.scm",
@@ -1211,19 +1058,13 @@
    "byStatus": {
     "core": 92,
     "nop": 4,
-    "faithful": 22,
-    "authored": 1,
+    "faithful": 23,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "dancer.scm",
@@ -1234,18 +1075,13 @@
    "byStatus": {
     "core": 133,
     "nop": 4,
-    "faithful": 28,
-    "authored": 2,
+    "faithful": 29,
+    "authored": 1,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    },
     {
      "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
@@ -1262,19 +1098,13 @@
    "byStatus": {
     "core": 217,
     "nop": 4,
-    "faithful": 97,
-    "authored": 1,
+    "faithful": 98,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "stripm.scm",
@@ -1285,8 +1115,8 @@
    "byStatus": {
     "core": 94,
     "nop": 4,
-    "faithful": 25,
-    "authored": 3,
+    "faithful": 26,
+    "authored": 2,
     "silent": 0,
     "skipped": 0,
     "stops": 0
@@ -1296,11 +1126,6 @@
      "name": "GET_USER_OF_CLOSEST_MAP_ATTRACTOR",
      "status": "authored",
      "sites": 2
-    },
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
     }
    ]
   },
@@ -1313,19 +1138,13 @@
    "byStatus": {
     "core": 91,
     "nop": 4,
-    "faithful": 24,
-    "authored": 1,
+    "faithful": 25,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "copsit.scm",
@@ -1336,19 +1155,13 @@
    "byStatus": {
     "core": 183,
     "nop": 4,
-    "faithful": 51,
-    "authored": 1,
+    "faithful": 52,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "coplook.scm",
@@ -1359,19 +1172,13 @@
    "byStatus": {
     "core": 98,
     "nop": 4,
-    "faithful": 26,
-    "authored": 1,
+    "faithful": 27,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "ticket.scm",
@@ -1382,19 +1189,13 @@
    "byStatus": {
     "core": 66,
     "nop": 4,
-    "faithful": 17,
-    "authored": 1,
+    "faithful": 18,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "shopper.scm",
@@ -1405,19 +1206,13 @@
    "byStatus": {
     "core": 99,
     "nop": 4,
-    "faithful": 24,
-    "authored": 1,
+    "faithful": 25,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "ammu.scm",
@@ -1530,24 +1325,13 @@
    "byStatus": {
     "core": 2516,
     "nop": 0,
-    "faithful": 404,
-    "authored": 1,
-    "silent": 1,
+    "faithful": 406,
+    "authored": 0,
+    "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "MANAGE_ALL_POPULATION",
-     "status": "silent",
-     "sites": 1
-    },
-    {
-     "name": "REQUEST_VEHICLE_MOD",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "crane1.scm",
@@ -1666,19 +1450,13 @@
    "byStatus": {
     "core": 172,
     "nop": 4,
-    "faithful": 59,
-    "authored": 1,
+    "faithful": 60,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": "prisonr.scm",
@@ -1911,18 +1689,13 @@
    "byStatus": {
     "core": 5047,
     "nop": 321,
-    "faithful": 1075,
-    "authored": 9,
+    "faithful": 1082,
+    "authored": 5,
     "silent": 0,
-    "skipped": 3,
+    "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "SET_SCRIPT_COOP_GAME",
-     "status": "skipped",
-     "sites": 3
-    },
     {
      "name": "SET_POOL_TABLE_COORDS",
      "status": "authored",
@@ -1930,16 +1703,6 @@
     },
     {
      "name": "SET_OBJECT_DRAW_LAST",
-     "status": "authored",
-     "sites": 2
-    },
-    {
-     "name": "GET_DEBUG_CAMERA_COORDINATES",
-     "status": "authored",
-     "sites": 2
-    },
-    {
-     "name": "GET_DEBUG_CAMERA_POINT_AT",
      "status": "authored",
      "sites": 2
     },
@@ -2005,19 +1768,13 @@
    "byStatus": {
     "core": 1747,
     "nop": 1,
-    "faithful": 1100,
-    "authored": 13,
+    "faithful": 1113,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 13
-    }
-   ]
+   "gaps": []
   },
   {
    "id": 12,
@@ -2045,19 +1802,13 @@
    "byStatus": {
     "core": 1199,
     "nop": 1,
-    "faithful": 849,
-    "authored": 3,
+    "faithful": 852,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 3
-    }
-   ]
+   "gaps": []
   },
   {
    "id": 14,
@@ -2409,8 +2160,8 @@
    "byStatus": {
     "core": 1276,
     "nop": 1,
-    "faithful": 714,
-    "authored": 3,
+    "faithful": 715,
+    "authored": 2,
     "silent": 0,
     "skipped": 0,
     "stops": 0
@@ -2420,11 +2171,6 @@
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
      "sites": 2
-    },
-    {
-     "name": "REQUEST_VEHICLE_MOD",
-     "status": "authored",
-     "sites": 1
     }
    ]
   },
@@ -2454,29 +2200,13 @@
    "byStatus": {
     "core": 2023,
     "nop": 3,
-    "faithful": 1322,
-    "authored": 16,
+    "faithful": 1339,
+    "authored": 0,
     "silent": 0,
-    "skipped": 1,
+    "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "MARK_CAR_AS_CONVOY_CAR",
-     "status": "authored",
-     "sites": 10
-    },
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 6
-    },
-    {
-     "name": "TASK_CHAR_ARREST_CHAR",
-     "status": "skipped",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": 34,
@@ -2504,8 +2234,8 @@
    "byStatus": {
     "core": 4769,
     "nop": 48,
-    "faithful": 716,
-    "authored": 9,
+    "faithful": 719,
+    "authored": 6,
     "silent": 0,
     "skipped": 0,
     "stops": 0
@@ -2515,16 +2245,6 @@
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
      "sites": 5
-    },
-    {
-     "name": "REQUEST_VEHICLE_MOD",
-     "status": "authored",
-     "sites": 2
-    },
-    {
-     "name": "GET_DEBUG_CAMERA_COORDINATES",
-     "status": "authored",
-     "sites": 1
     },
     {
      "name": "ARE_MEASUREMENTS_IN_METRES",
@@ -2782,10 +2502,10 @@
    "byStatus": {
     "core": 1417,
     "nop": 4,
-    "faithful": 827,
+    "faithful": 828,
     "authored": 3,
     "silent": 0,
-    "skipped": 1,
+    "skipped": 0,
     "stops": 0
    },
    "gaps": [
@@ -2793,11 +2513,6 @@
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
      "sites": 3
-    },
-    {
-     "name": "TASK_CHAR_ARREST_CHAR",
-     "status": "skipped",
-     "sites": 1
     }
    ]
   },
@@ -3082,18 +2797,13 @@
    "byStatus": {
     "core": 1680,
     "nop": 1,
-    "faithful": 768,
-    "authored": 11,
+    "faithful": 776,
+    "authored": 3,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 8
-    },
     {
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
@@ -3275,8 +2985,8 @@
    "byStatus": {
     "core": 2236,
     "nop": 2,
-    "faithful": 1848,
-    "authored": 5,
+    "faithful": 1849,
+    "authored": 4,
     "silent": 0,
     "skipped": 0,
     "stops": 0
@@ -3286,11 +2996,6 @@
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
      "sites": 4
-    },
-    {
-     "name": "REQUEST_VEHICLE_MOD",
-     "status": "authored",
-     "sites": 1
     }
    ]
   },
@@ -3559,18 +3264,13 @@
    "byStatus": {
     "core": 1409,
     "nop": 1,
-    "faithful": 1728,
-    "authored": 4,
+    "faithful": 1730,
+    "authored": 2,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 2
-    },
     {
      "name": "TASK_JETPACK",
      "status": "authored",
@@ -3794,34 +3494,13 @@
    "byStatus": {
     "core": 2481,
     "nop": 4,
-    "faithful": 1344,
-    "authored": 5,
+    "faithful": 1351,
+    "authored": 0,
     "silent": 0,
-    "skipped": 2,
+    "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "ADD_ATTRACTOR",
-     "status": "authored",
-     "sites": 2
-    },
-    {
-     "name": "ADD_PEDTYPE_AS_ATTRACTOR_USER",
-     "status": "skipped",
-     "sites": 2
-    },
-    {
-     "name": "IS_CHAR_AT_SCRIPTED_ATTRACTOR",
-     "status": "authored",
-     "sites": 2
-    },
-    {
-     "name": "RESET_STUFF_UPON_RESURRECTION",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": 91,
@@ -4099,23 +3778,13 @@
    "byStatus": {
     "core": 4564,
     "nop": 54,
-    "faithful": 1273,
-    "authored": 9,
+    "faithful": 1280,
+    "authored": 2,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 4
-    },
-    {
-     "name": "CAN_CHAR_SEE_DEAD_CHAR",
-     "status": "authored",
-     "sites": 3
-    },
     {
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
@@ -4251,10 +3920,10 @@
    "byStatus": {
     "core": 2295,
     "nop": 1,
-    "faithful": 1845,
+    "faithful": 1846,
     "authored": 4,
     "silent": 0,
-    "skipped": 1,
+    "skipped": 0,
     "stops": 0
    },
    "gaps": [
@@ -4262,11 +3931,6 @@
      "name": "FREEZE_CAR_POSITION",
      "status": "authored",
      "sites": 3
-    },
-    {
-     "name": "SET_PLAYER_MOOD",
-     "status": "skipped",
-     "sites": 1
     },
     {
      "name": "SET_VEHICLE_IS_CONSIDERED_BY_PLAYER",
@@ -4284,10 +3948,10 @@
    "byStatus": {
     "core": 1066,
     "nop": 1,
-    "faithful": 961,
+    "faithful": 962,
     "authored": 31,
     "silent": 0,
-    "skipped": 1,
+    "skipped": 0,
     "stops": 0
    },
    "gaps": [
@@ -4295,11 +3959,6 @@
      "name": "ADD_EXPLOSION_VARIABLE_SHAKE",
      "status": "authored",
      "sites": 31
-    },
-    {
-     "name": "SET_PLAYER_MOOD",
-     "status": "skipped",
-     "sites": 1
     }
    ]
   },
@@ -4544,18 +4203,13 @@
    "byStatus": {
     "core": 1133,
     "nop": 4,
-    "faithful": 456,
-    "authored": 12,
+    "faithful": 465,
+    "authored": 3,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
-    {
-     "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-     "status": "authored",
-     "sites": 9
-    },
     {
      "name": "TASK_EVERYONE_LEAVE_CAR",
      "status": "authored",
@@ -4572,17 +4226,17 @@
    "byStatus": {
     "core": 1931,
     "nop": 1,
-    "faithful": 698,
-    "authored": 5,
+    "faithful": 700,
+    "authored": 3,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
    "gaps": [
     {
-     "name": "MARK_CAR_AS_CONVOY_CAR",
+     "name": "SET_CAR_AVOID_LEVEL_TRANSITIONS",
      "status": "authored",
-     "sites": 5
+     "sites": 3
     }
    ]
   },
@@ -4595,24 +4249,13 @@
    "byStatus": {
     "core": 878,
     "nop": 7,
-    "faithful": 309,
-    "authored": 2,
+    "faithful": 312,
+    "authored": 0,
     "silent": 0,
-    "skipped": 1,
+    "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "GET_CLOSEST_STEALABLE_OBJECT",
-     "status": "authored",
-     "sites": 2
-    },
-    {
-     "name": "IS_PROCEDURAL_INTERIOR_ACTIVE",
-     "status": "skipped",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": 126,
@@ -4748,19 +4391,13 @@
    "byStatus": {
     "core": 313,
     "nop": 0,
-    "faithful": 81,
-    "authored": 1,
+    "faithful": 82,
+    "authored": 0,
     "silent": 0,
     "skipped": 0,
     "stops": 0
    },
-   "gaps": [
-    {
-     "name": "DRAW_SHADOW",
-     "status": "authored",
-     "sites": 1
-    }
-   ]
+   "gaps": []
   },
   {
    "id": 134,
@@ -4788,11 +4425,11 @@
    "notes": [
     "adapter comments name an authored stand-in (freezeVehiclePosition)"
    ],
-   "handlerLine": 710,
+   "handlerLine": 721,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Locks the vehicle's position",
+   "doc": "",
    "sites": 277,
    "missions": 63,
    "firstMission": "MAIN",
@@ -4805,11 +4442,11 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 3207,
+   "handlerLine": 3248,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Rotates the object from one angle to another, optionally accounting for a collision during the rotation",
+   "doc": "",
    "sites": 41,
    "missions": 7,
    "firstMission": "MAIN",
@@ -4822,69 +4459,15 @@
    "notes": [
     "adapter comments name an authored stand-in (measurementsAreInMetres)"
    ],
-   "handlerLine": 2251,
+   "handlerLine": 2276,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Returns true if the game uses metric measurements (meters instead of feet)",
+   "doc": "",
    "sites": 6,
    "missions": 2,
    "firstMission": "MAIN",
    "portable": false
-  },
-  {
-   "name": "ACTIVATE_SAVE_MENU",
-   "opcode": "03d8",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks activateSaveMenu (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2703,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Schedules save game menu to be displayed on next render frame",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "MAIN",
-   "portable": false
-  },
-  {
-   "name": "HAS_SAVE_GAME_FINISHED",
-   "opcode": "03d9",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks hasSaveGameFinished (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2704,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Returns false if save game menu was requested with activate_save_menu command, but not displayed yet",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "MAIN",
-   "portable": false
-  },
-  {
-   "name": "GET_RID_OF_PLAYER_PROSTITUTE",
-   "opcode": "0a43",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (getRidOfPlayerProstitute)"
-   ],
-   "handlerLine": 1263,
-   "ref": {
-    "kind": "handler",
-    "fn": "GetRidOfPlayerProstitute",
-    "where": "GameCommands.cpp:63",
-    "stub": false
-   },
-   "doc": "Cancels any prostitute invitations received in-game and makes any current prostitutes quit",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "MAIN",
-   "portable": true
   },
   {
    "name": "GET_USER_OF_CLOSEST_MAP_ATTRACTOR",
@@ -4893,11 +4476,11 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 3293,
+   "handlerLine": 3334,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Returns the character using a map attractor with the specified model in the specified area",
+   "doc": "",
    "sites": 11,
    "missions": 5,
    "firstMission": "slot_machine.scm",
@@ -4910,75 +4493,15 @@
    "notes": [
     "adapter comments name an authored stand-in (taskPlayAnimSecondary)"
    ],
-   "handlerLine": 2555,
+   "handlerLine": 2582,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes a character play an animation that affects only the upper half of their body",
+   "doc": "",
    "sites": 6,
    "missions": 4,
    "firstMission": "vending_machine.scm",
    "portable": false
-  },
-  {
-   "name": "GET_DEBUG_CAMERA_COORDINATES",
-   "opcode": "0454",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (debugCameraSource)"
-   ],
-   "handlerLine": 1283,
-   "ref": {
-    "kind": "handler",
-    "fn": "GetDebugCameraCoordinates",
-    "where": "CameraCommands.cpp:107",
-    "stub": false
-   },
-   "doc": "Returns the debug camera position",
-   "sites": 6,
-   "missions": 5,
-   "firstMission": "basketb.scm",
-   "portable": true
-  },
-  {
-   "name": "GET_DEBUG_CAMERA_POINT_AT",
-   "opcode": "0463",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (debugCameraSource)"
-   ],
-   "handlerLine": 1287,
-   "ref": {
-    "kind": "handler",
-    "fn": "GetDebugCameraPointAt",
-    "where": "CameraCommands.cpp:112",
-    "stub": false
-   },
-   "doc": "Stores the location the debug camera is pointing to",
-   "sites": 5,
-   "missions": 4,
-   "firstMission": "basketb.scm",
-   "portable": true
-  },
-  {
-   "name": "SET_CHAR_WANTED_BY_POLICE",
-   "opcode": "09b6",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (setPedWantedByPolice)"
-   ],
-   "handlerLine": 2400,
-   "ref": {
-    "kind": "handler",
-    "fn": "SetCharWantedByPolice",
-    "where": "CharacterCommands.cpp:3238",
-    "stub": false
-   },
-   "doc": "Sets whether police should chase the character",
-   "sites": 3,
-   "missions": 1,
-   "firstMission": "dealer.scm",
-   "portable": true
   },
   {
    "name": "LOCK_DOOR",
@@ -4987,31 +4510,14 @@
    "notes": [
     "adapter comments name an authored stand-in (lockDoor)"
    ],
-   "handlerLine": 2813,
+   "handlerLine": 2844,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Sets whether the door object is locked at its current rotation and allows it to be pushed open by entities once",
+   "doc": "",
    "sites": 3,
    "missions": 2,
    "firstMission": "gf_date.scm",
-   "portable": false
-  },
-  {
-   "name": "ADD_ATTRACTOR",
-   "opcode": "061d",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (addAttractor)"
-   ],
-   "handlerLine": 2675,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Adds a ped attractor",
-   "sites": 62,
-   "missions": 10,
-   "firstMission": "casino_ambience.scm",
    "portable": false
   },
   {
@@ -5021,38 +4527,18 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 3296,
+   "handlerLine": 3338,
    "ref": {
     "kind": "handler-disabled",
     "fn": "GetRandomCharInSphereNoBrain",
-    "where": "CharacterCommands.cpp:4299",
+    "where": "CharacterCommands.cpp:4298",
     "stub": false
    },
-   "doc": "Finds the nearest character to the specified point, in the specified radius",
+   "doc": "",
    "sites": 6,
    "missions": 6,
    "firstMission": "casino_ambience.scm",
    "portable": false
-  },
-  {
-   "name": "IS_CHAR_USING_MAP_ATTRACTOR",
-   "opcode": "09c5",
-   "status": "authored",
-   "notes": [
-    "handler comments name an authored stand-in"
-   ],
-   "handlerLine": 3294,
-   "ref": {
-    "kind": "handler",
-    "fn": "IsCharUsingMapAttractor",
-    "where": "CharacterCommands.cpp:3282",
-    "stub": false
-   },
-   "doc": "Returns true if the character is using a map attractor",
-   "sites": 20,
-   "missions": 20,
-   "firstMission": "pchair.scm",
-   "portable": true
   },
   {
    "name": "TASK_USE_CLOSEST_MAP_ATTRACTOR",
@@ -5061,7 +4547,7 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 3292,
+   "handlerLine": 3333,
    "ref": {
     "kind": "absent"
    },
@@ -5072,71 +4558,20 @@
    "portable": false
   },
   {
-   "name": "REQUEST_VEHICLE_MOD",
-   "opcode": "06e9",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (requestVehicleMod)"
-   ],
-   "handlerLine": 2474,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Loads the upgrade model and any associated models",
-   "sites": 5,
-   "missions": 4,
-   "firstMission": "carmod1.scm",
-   "portable": false
-  },
-  {
-   "name": "MANAGE_ALL_POPULATION",
-   "opcode": "0a13",
-   "status": "silent",
-   "notes": [
-    "adapter lacks manageAllPopulation"
-   ],
-   "handlerLine": 2580,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Deletes distant, no longer needed, objects and world dummy objects",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "carmod1.scm",
-   "portable": false
-  },
-  {
    "name": "GET_STRING_WIDTH",
    "opcode": "09fd",
    "status": "authored",
    "notes": [
     "adapter comments name an authored stand-in (getStringWidth)"
    ],
-   "handlerLine": 2507,
+   "handlerLine": 2533,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Gets the width of the GXT entry string",
+   "doc": "",
    "sites": 3,
    "missions": 1,
    "firstMission": "OTB",
-   "portable": false
-  },
-  {
-   "name": "SET_SCRIPT_COOP_GAME",
-   "opcode": "0a3f",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks setScriptCoopGame (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2508,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Sets an unused flag at address 0x96A8A8",
-   "sites": 3,
-   "missions": 1,
-   "firstMission": "POOL2",
    "portable": false
   },
   {
@@ -5146,11 +4581,11 @@
    "notes": [
     "adapter comments name an authored stand-in (setPoolTableCoords)"
    ],
-   "handlerLine": 2604,
+   "handlerLine": 2630,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Creates a pool collision object",
+   "doc": "",
    "sites": 2,
    "missions": 1,
    "firstMission": "POOL2",
@@ -5163,11 +4598,11 @@
    "notes": [
     "adapter comments name an authored stand-in (setObjectDrawLast)"
    ],
-   "handlerLine": 2605,
+   "handlerLine": 2631,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Sets the specified object to always draw on top of other objects",
+   "doc": "",
    "sites": 2,
    "missions": 1,
    "firstMission": "POOL2",
@@ -5180,31 +4615,14 @@
    "notes": [
     "adapter comments name an authored stand-in (getStringWidthWithNumber)"
    ],
-   "handlerLine": 2720,
+   "handlerLine": 2748,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Gets the width of the GXT entry string with the specified number",
+   "doc": "",
    "sites": 1,
    "missions": 1,
    "firstMission": "POOL2",
-   "portable": false
-  },
-  {
-   "name": "FREEZE_CAR_POSITION_AND_DONT_LOAD_COLLISION",
-   "opcode": "0574",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (freezeVehiclePositionAndDontLoadCollision)"
-   ],
-   "handlerLine": 1622,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Makes the car maintain its position",
-   "sites": 45,
-   "missions": 7,
-   "firstMission": "INTRO1",
    "portable": false
   },
   {
@@ -5214,11 +4632,11 @@
    "notes": [
     "adapter comments name an authored stand-in (givePedScriptedTask)"
    ],
-   "handlerLine": 2000,
+   "handlerLine": 2025,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes all passengers of the car leave it",
+   "doc": "",
    "sites": 10,
    "missions": 6,
    "firstMission": "RYDER3",
@@ -5231,51 +4649,14 @@
    "notes": [
     "adapter comments name an authored stand-in (setVehicleIsConsideredByPlayer)"
    ],
-   "handlerLine": 2285,
+   "handlerLine": 2310,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes player character ignore the car when enter vehicle key is used",
+   "doc": "",
    "sites": 6,
    "missions": 4,
    "firstMission": "RYDER2",
-   "portable": false
-  },
-  {
-   "name": "MARK_CAR_AS_CONVOY_CAR",
-   "opcode": "04bd",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (markVehicleAsConvoyCar)"
-   ],
-   "handlerLine": 1938,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Marks the car as being part of a convoy, which seems to follow a path set by 0994",
-   "sites": 15,
-   "missions": 2,
-   "firstMission": "MUSIC3",
-   "portable": false
-  },
-  {
-   "name": "TASK_CHAR_ARREST_CHAR",
-   "opcode": "06e4",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks taskCharArrestChar (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2619,
-   "ref": {
-    "kind": "handler-disabled",
-    "fn": "TaskCharArrestChar",
-    "where": "CharacterCommands.cpp:4266",
-    "stub": false
-   },
-   "doc": "Makes the character attempt to arrest another character",
-   "sites": 2,
-   "missions": 2,
-   "firstMission": "MUSIC3",
    "portable": false
   },
   {
@@ -5285,11 +4666,11 @@
    "notes": [
     "adapter comments name an authored stand-in (controlMovableVehiclePart)"
    ],
-   "handlerLine": 2319,
+   "handlerLine": 2344,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Sets the angle of a vehicle's extra",
+   "doc": "",
    "sites": 6,
    "missions": 4,
    "firstMission": "DECON",
@@ -5302,11 +4683,11 @@
    "notes": [
     "adapter comments name an authored stand-in (swapNearestBuildingModel)"
    ],
-   "handlerLine": 2535,
+   "handlerLine": 2562,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Swaps a map model with another map model nearest to the center of the search area",
+   "doc": "",
    "sites": 3,
    "missions": 1,
    "firstMission": "DECON",
@@ -5319,11 +4700,11 @@
    "notes": [
     "adapter comments name an authored stand-in (setVehicleQuaternion)"
    ],
-   "handlerLine": 2760,
+   "handlerLine": 2789,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Sets the rotation of a vehicle using quaternion values",
+   "doc": "",
    "sites": 1,
    "missions": 1,
    "firstMission": "DECON",
@@ -5336,11 +4717,11 @@
    "notes": [
     "adapter comments name an authored stand-in (setVehicleCanBeTargetted)"
    ],
-   "handlerLine": 2775,
+   "handlerLine": 2804,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Sets whether the vehicle can be targeted",
+   "doc": "",
    "sites": 1,
    "missions": 1,
    "firstMission": "SYN6",
@@ -5353,11 +4734,11 @@
    "notes": [
     "adapter comments name an authored stand-in (taskGreetPartner)"
    ],
-   "handlerLine": 2777,
+   "handlerLine": 2806,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes a character greet another character with a handshake",
+   "doc": "",
    "sites": 1,
    "missions": 1,
    "firstMission": "SYN5",
@@ -5370,7 +4751,7 @@
    "notes": [
     "adapter comments name an authored stand-in (attachTrailerToCab)"
    ],
-   "handlerLine": 2431,
+   "handlerLine": 2456,
    "ref": {
     "kind": "absent"
    },
@@ -5387,11 +4768,11 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 2541,
+   "handlerLine": 2568,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes character walk to the object and pick it up",
+   "doc": "",
    "sites": 3,
    "missions": 2,
    "firstMission": "DESERT9",
@@ -5404,7 +4785,7 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 2666,
+   "handlerLine": 2693,
    "ref": {
     "kind": "absent"
    },
@@ -5421,11 +4802,11 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 2807,
+   "handlerLine": 2838,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes character detach from host, perform dive then get up",
+   "doc": "",
    "sites": 1,
    "missions": 1,
    "firstMission": "CASINO1",
@@ -5438,68 +4819,14 @@
    "notes": [
     "adapter comments name an authored stand-in (addExplosionVariableShake)"
    ],
-   "handlerLine": 1743,
+   "handlerLine": 1768,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Creates an explosion at the specified coordinates",
+   "doc": "",
    "sites": 33,
    "missions": 3,
    "firstMission": "CASINO2",
-   "portable": false
-  },
-  {
-   "name": "ADD_PEDTYPE_AS_ATTRACTOR_USER",
-   "opcode": "0680",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks addPedtypeAsAttractorUser (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2676,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "",
-   "sites": 2,
-   "missions": 1,
-   "firstMission": "CASINO6",
-   "portable": false
-  },
-  {
-   "name": "IS_CHAR_AT_SCRIPTED_ATTRACTOR",
-   "opcode": "0642",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (pedIsAtScriptedAttractor)"
-   ],
-   "handlerLine": 1351,
-   "ref": {
-    "kind": "handler",
-    "fn": "IsCharAtScriptedAttractor",
-    "where": "CharacterCommands.cpp:3035",
-    "stub": false
-   },
-   "doc": "",
-   "sites": 2,
-   "missions": 1,
-   "firstMission": "CASINO6",
-   "portable": true
-  },
-  {
-   "name": "RESET_STUFF_UPON_RESURRECTION",
-   "opcode": "0974",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (resetStuffUponResurrection)"
-   ],
-   "handlerLine": 2811,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Emulates the shared effects of being wasted or busted",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "CASINO6",
    "portable": false
   },
   {
@@ -5509,11 +4836,11 @@
    "notes": [
     "handler comments name an authored stand-in"
    ],
-   "handlerLine": 2818,
+   "handlerLine": 2849,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Makes a character use an ATM machine",
+   "doc": "",
    "sites": 1,
    "missions": 1,
    "firstMission": "HEIST2",
@@ -5526,109 +4853,32 @@
    "notes": [
     "adapter comments name an authored stand-in (getCarMovingComponentOffset)"
    ],
-   "handlerLine": 2503,
+   "handlerLine": 2529,
    "ref": {
     "kind": "absent"
    },
-   "doc": "Sets the angle of a vehicle's extra",
+   "doc": "",
    "sites": 4,
    "missions": 2,
    "firstMission": "HEIST9",
    "portable": false
   },
   {
-   "name": "CAN_CHAR_SEE_DEAD_CHAR",
-   "opcode": "0480",
+   "name": "SET_CAR_AVOID_LEVEL_TRANSITIONS",
+   "opcode": "0428",
    "status": "authored",
    "notes": [
-    "adapter comments name an authored stand-in (pedCanSeeDeadPed)"
+    "adapter comments name an authored stand-in (setCarAvoidLevelTransitions)"
    ],
-   "handlerLine": 1242,
+   "handlerLine": 2587,
    "ref": {
-    "kind": "handler",
-    "fn": "CanCharSeeDeadChar",
-    "where": "CharacterCommands.cpp:2283",
-    "stub": false
+    "kind": "absent"
    },
-   "doc": "Returns true if the character sees a dead body of the given type",
+   "doc": "",
    "sites": 3,
    "missions": 1,
-   "firstMission": "MANSIO2",
-   "portable": true
-  },
-  {
-   "name": "SET_PLAYER_MOOD",
-   "opcode": "04e3",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks setPlayerMood (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2686,
-   "ref": {
-    "kind": "handler",
-    "fn": "SetPlayerMood",
-    "where": "PlayerCommands.cpp:278",
-    "stub": false
-   },
-   "doc": "Sets the players mood, affecting the dialogue spoken by the player",
-   "sites": 2,
-   "missions": 2,
-   "firstMission": "FINALEA",
-   "portable": true
-  },
-  {
-   "name": "GET_CLOSEST_STEALABLE_OBJECT",
-   "opcode": "0866",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (getClosestStealableObject)"
-   ],
-   "handlerLine": 2697,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Gets the closest object which can be stolen for burglary missions",
-   "sites": 2,
-   "missions": 1,
-   "firstMission": "BURGJB",
+   "firstMission": "COPCAR",
    "portable": false
-  },
-  {
-   "name": "IS_PROCEDURAL_INTERIOR_ACTIVE",
-   "opcode": "0867",
-   "status": "skipped",
-   "notes": [
-    "adapter lacks isProceduralInteriorActive (skipped: outputs read as none)"
-   ],
-   "handlerLine": 2834,
-   "ref": {
-    "kind": "absent"
-   },
-   "doc": "Returns true in interactive interiors",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "BURGJB",
-   "portable": false
-  },
-  {
-   "name": "DRAW_SHADOW",
-   "opcode": "016f",
-   "status": "authored",
-   "notes": [
-    "adapter comments name an authored stand-in (drawShadow)"
-   ],
-   "handlerLine": 2846,
-   "ref": {
-    "kind": "handler",
-    "fn": "DrawShadow",
-    "where": "GameCommands.cpp:166",
-    "stub": false
-   },
-   "doc": "Draws a shadow in the current frame",
-   "sites": 1,
-   "missions": 1,
-   "firstMission": "STUNT",
-   "portable": true
   }
  ]
 }

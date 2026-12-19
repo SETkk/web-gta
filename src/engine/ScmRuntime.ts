@@ -1,3 +1,4 @@
+import {wholeFrameMs} from '../core/nativeTimeStep';
 import {MISSION_AUDIO_COUNT} from './ScmMissionAudio';
 import {requireAsset} from '../assets/binary';
 import {decodeScmInstructions,readScmHeader} from '../assets/scm';
@@ -13,6 +14,12 @@ export const MAIN_SCRIPT_SIZE=200000,MISSION_SCRIPT_SIZE=69000,SCRIPT_SPACE_SIZE
 /** LocalVariablesForCurrentMission entries (tScriptParam). */
 export const MISSION_LOCAL_COUNT=1024;
 const TIMER_A=32,TIMER_B=33;
+function tickTimers(view:DataView,delta:number){
+ for(let index=TIMER_A;index<=TIMER_B;index++){
+  const at=index*4;
+  view.setInt32(at,view.getInt32(at,true)+delta,true);
+ }
+}
 
 interface Slot {id:number;thread:ScmThread;timers:DataView;retired?:boolean;next?:Slot;previous?:Slot}
 /** MAIN.SCM bytes plus MultiScriptArray offsets and the exclusive-mission count. */
@@ -21,7 +28,7 @@ export interface ScmMissionSource {file:Uint8Array;offsets:readonly number[];exc
 /** Ordinary and mission script scheduling from CTheScripts::Process and
  * CRunningScript::Process. Native active-list order, local and mission
  * timers, mission loading, fail/death-arrest resets are implemented; mission
- * cleanup, streamed scripts, replay, saves and most world commands remain
+ * cleanup, streamed scripts, replay and most world commands remain
  * outside this runtime. */
 export class ScmRuntime {
  private head?:Slot;
@@ -42,6 +49,20 @@ export class ScmRuntime {
   const scriptSpace=new Uint8Array(SCRIPT_SPACE_SIZE);scriptSpace.set(file.subarray(0,MAIN_SCRIPT_SIZE));
   const runtime=new ScmRuntime(scriptSpace,world,random,game,{file,offsets:header.missions.map(m=>m.start),exclusiveMissions:header.exclusiveMissions,objectNames:header.objectNames});
   return {runtime,header};
+ }
+ /** Original archive for matching saved instruction offsets to this build. */
+ get scriptArchive(){return this.missionSource?.file;}
+ /** CTheScripts::Load prepends saved slots from tail to head. Validate the complete
+  * slot list before releasing startup scripts or their resource references. */
+ replaceMainThreads(rows:readonly {id:number;ip:number}[]){
+  const ids=new Set(rows.map(row=>row.id));
+  requireAsset(!this.processing&&rows.length>0&&ids.size===rows.length&&rows.every(({id,ip})=>
+   Number.isInteger(id)&&id>=0&&id<96&&Number.isInteger(ip)&&ip>=0&&ip<MAIN_SCRIPT_SIZE),'Invalid saved SCM slots.');
+  while(this.head)this.retire(this.head);
+  this.idle.length=0;
+  for(const row of rows)this.idle.push(row.id);
+  for(let id=95;id>=0;id--)if(!ids.has(id))this.idle.push(id);
+  return rows.map(row=>this.start(row.ip).thread);
  }
  assetRevenueGlobals(){return this.missionSource&&readProtectionPickupGlobals(this.missionSource.file);}
  /** Checkpoint restoration reads MAIN from the running script space and
@@ -239,14 +260,16 @@ export class ScmRuntime {
   requireAsset(Number.isInteger(nowMs)&&nowMs>=0&&nowMs<=0xffffffff,'Invalid SCM clock.');
   requireAsset(Number.isFinite(timeStepMs)&&timeStepMs>=0&&timeStepMs<=0x7fffffff,'Invalid SCM frame time.');
   requireAsset(Number.isInteger(instructionBudget)&&instructionBudget>0,'Invalid SCM instruction budget.');
-  const delta=Math.trunc(timeStepMs);this.processing=true;
+  const delta=wholeFrameMs(timeStepMs),ticks=Math.fround(timeStepMs/20);
+  // Door travel and sample playback use elapsed host milliseconds.
+  const elapsedMs=Math.trunc(timeStepMs);
+  this.processing=true;
   this.clockMs=nowMs;
-  const tick=(view:DataView)=>{for(const index of [TIMER_A,TIMER_B]){const at=index*4;view.setInt32(at,view.getInt32(at,true)+delta,true);}};
   try{
    // CTheScripts::Process: the two car watches, fail countdown, text-line reset, mission timers, then threads.
-   if(this.world){this.game.upsideDownCars.updateTimers(delta,this.world);this.game.stuckCars.process(nowMs,this.world);}
+   if(this.world){this.game.upsideDownCars.updateTimers(timeStepMs,this.world);this.game.stuckCars.process(nowMs,this.world);}
    // CGarages::Update's door travel, so a script waiting on a door it opened or closed sees it settle.
-   this.game.garages.update(delta);
+   this.game.garages.update(elapsedMs);
    if(this.game.failCurrentMission)this.game.failCurrentMission--;
    this.game.introRectangles.beginFrame(this.game.introText.useTextCommands);
    this.game.introText.beginFrame();
@@ -255,24 +278,24 @@ export class ScmRuntime {
    const world=this.world;
    if(world?.missionAudioLengthMs)this.game.missionAudio.settleLengths((sample,slot)=>world.missionAudioLengthMs!(sample,this.game.missionAudioSubtitle,slot));
    this.game.hiddenSubtitle=undefined;
-   this.game.missionAudio.service(delta);
+   this.game.missionAudio.service(elapsedMs);
    // The streamer's pass: the animation blocks requested last frame are in.
    this.game.animBlocks.service(nowMs);
    this.game.modelRequests.service(nowMs);
-   tick(this.missionLocals);
+   tickTimers(this.missionLocals,delta);
    for(let slot=this.head,next:Slot|undefined;slot;slot=next){
     next=slot.next;
     // The script that just ran may have retired the saved successor.
     // CTheScripts::Process (iOS 0x1001cdf58) ends the pass there. Links no longer
     // describe the active list, even if a new script reused its ID.
     if(slot.retired)break;
-    tick(slot.timers);
+    tickTimers(slot.timers,delta);
     const {thread}=slot;
     // A command this runtime has not ported stops that thread where the original would have carried on. The
     // rest of the script keeps running, which is what lets MAIN's own loop go on after a mission gives up.
     // `onUnsupported` is how a host hears about it; without one the command still throws.
     this.currentThread=thread;
-    try{if(thread.run(nowMs,instructionBudget,Math.fround(timeStepMs/20))==='waiting-for-scene')break;}
+    try{if(thread.run(nowMs,instructionBudget,ticks)==='waiting-for-scene')break;}
     catch(error){
      if(error instanceof UnsupportedScmCommand&&this.onUnsupported)this.onUnsupported(error,slot.thread);
      else if(!(error instanceof UnsupportedScmCommand)&&this.onThreadError)this.onThreadError(error,slot.thread);

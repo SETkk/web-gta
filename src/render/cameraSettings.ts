@@ -12,7 +12,11 @@ export const DEFAULT_CAMERA: CameraSettings = { foot: 'medium', vehicle: 'medium
 // gait and street scale feel wrong and forcing extra scenery to render.
 // Foot now uses 1.5 / 2.9 / 3.6. Vehicles take the host's per-vehicle chase distance scaled by vehicleZoomScale.
 const FOOT_DISTANCES = { near: 1.5, medium: 2.9, far: 3.6 };
-export function cameraNominalDistance(mode: CameraDistanceMode) { return FOOT_DISTANCES[mode]; }
+export function cameraNominalDistance(mode: CameraDistanceMode,scriptZoom?:number) { return scriptZoom??FOOT_DISTANCES[mode]; }
+/** The renderer uses the scripted vehicle offset on its existing model-dependent chase distance. */
+export function vehicleCameraDistance(distance:number,mode:VehicleCameraMode,scriptZoom?:number){
+ return scriptZoom===undefined?distance*vehicleZoomScale(mode):Math.max(.25,distance+scriptZoom);
+}
 /** The three car zooms (camVehicleZoom). Their distances live in the unreversed Process_FollowCar_SA; the scale on the
  * port's per-vehicle chase distance is AUTHORED, with the medium zoom the distance it always had. */
 export function vehicleZoomScale(mode: VehicleCameraMode) { return mode === 'near' ? .75 : mode === 'far' ? 1.35 : 1; }

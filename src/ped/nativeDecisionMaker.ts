@@ -20,7 +20,9 @@ export const EVENT={draggedOutCar:7,knockOffBike:8,damage:9,deadPed:11,potential
  scriptedAttractor:48,shotFiredWhizzedBy:49,lowAngerAtPlayer:50,highAngerAtPlayer:51,
  soundQuiet:62,seenPanickedPed:65,seenCop:72,vehicleDamageCollision:73,danger:75,vehicleOnFire:79} as const;
 /** CEvent::GetEventPriority of those events (Events/*.h). */
-export const EVENT_PRIORITY:Readonly<Record<number,number>>={[EVENT.damage]:65,[EVENT.potentialGetRunOver]:51,[EVENT.gunAimedAt]:50,[EVENT.shotFired]:35,
+export const EVENT_PRIORITY:Readonly<Record<number,number>>={[EVENT.damage]:65,[EVENT.shotFiredWhizzedBy]:36,
+ [EVENT.chatPartner]:5,[EVENT.sexyVehicle]:3,[EVENT.pedToFlee]:2,[EVENT.pedToChase]:1,[EVENT.potentialWalkIntoPed]:28,
+ [EVENT.potentialGetRunOver]:51,[EVENT.gunAimedAt]:50,[EVENT.shotFired]:35,
  [EVENT.acquaintancePedHate]:26,[EVENT.acquaintancePedDislike]:24,[EVENT.acquaintancePedRespect]:23,[EVENT.acquaintancePedLike]:22,
  [EVENT.soundQuiet]:8,[EVENT.seenPanickedPed]:13,[EVENT.danger]:20,[EVENT.deadPed]:15,[EVENT.vehicleOnFire]:54,[EVENT.vehicleDied]:72,
  [EVENT.vehicleDamageCollision]:49,[EVENT.vehicleDamageWeapon]:49};
@@ -83,14 +85,22 @@ export function makeDecision(dm:DecisionMaker|undefined,event:number,relationshi
 export function wantsInformGroup(dm:DecisionMaker|undefined,event:number,relationship:Relationship,inVehicle:boolean,random:()=>number):boolean{
  return makeDecision(dm,event,relationship,inVehicle,random,[TASK.informRespectedFriends,TASK.lookAt])===TASK.informGroup;
 }
+type EventRef={type:number;source?:unknown};
 /** CEventHandler::HandleEvents (0x4C3F10) for a new event against the one a ped answers (undefined for none):
  * - an event of the current event's type is dropped, except a player's gunshot over an NPC's gunshot;
  * - otherwise it takes over by CEvent::TakesPriorityOver, which compares priorities;
  * - CEventGunAimedAt::TakesPriorityOver also lets the player's aimed gun override damage from someone else.
  * `source` is the event's source ped, undefined for the player. */
-export function takesPriorityOverCurrentEvent(current:{type:number;source?:unknown}|undefined,type:number,source?:unknown){
+export function takesPriorityOverCurrentEvent(current:(EventRef&{stored?:EventRef})|undefined,type:number,source?:unknown){
  if(!current)return true;
  if(current.type===type)return type===EVENT.shotFired&&source===undefined&&current.source!==undefined;
+ if(!outranks(current,type,source))return false;
+ // CEventHandlerHistory::TakesPriorityOverCurrentEvent checks the suspended
+ // response too, except for another temporary event. Duplicate filtering
+ // above applies to the visible event only.
+ return !current.stored||type===EVENT.potentialGetRunOver||type===EVENT.potentialWalkIntoPed||outranks(current.stored,type,source);
+}
+function outranks(current:EventRef,type:number,source?:unknown){
  if(type===EVENT.gunAimedAt&&source===undefined&&current.source!==undefined&&current.type===EVENT.damage)return true;
  return (EVENT_PRIORITY[type]??0)>=(EVENT_PRIORITY[current.type]??0);
 }

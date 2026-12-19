@@ -1,5 +1,5 @@
 import {requireAsset} from '../assets/binary';
-import {scriptThingHandle} from './ScmFires';
+import {scriptThingHandle} from './scriptThingHandle';
 import {CHECKPOINT,NativeCheckpoints} from '../world/nativeCheckpoints';
 /* The checkpoints a script places (CTheScripts::ScriptCheckpointArray), whose operands come from the pinned Sanny
  * Builder schema this project generates its opcode table from: a type, the point it stands at, the point it aims at

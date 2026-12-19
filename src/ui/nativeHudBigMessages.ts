@@ -1,3 +1,5 @@
+import {nativeFrameMs} from '../core/nativeTimeStep';
+
 /* CHud's big messages in the styles other than STYLE_MIDDLE and STYLE_WHITE_MIDDLE, pinned gta-reversed Hud.cpp:
  * SetBigMessage (which CMessages::Display calls once a frame with the front of each style's queue, or nothing),
  * DrawMissionTitle (0x58D240) and DrawOddJobMessage (0x58CC80).
@@ -24,6 +26,7 @@ export const STYLE_BOTTOM_RIGHT=1,STYLE_MIDDLE_SMALLER=3,STYLE_MIDDLE_SMALLER_HI
 const NUM_MESSAGE_STYLES=7;
 /** CTimer's frames as the port counts them. */
 const FRAME_MS=1000/30;
+const HUD_STEP_MS=nativeFrameMs(FRAME_MS);
 
 export interface DrawnHudBigMessages {
  /** DrawMissionTitle: gold pricedown at the bottom right, its alpha 0..255. */
@@ -65,7 +68,7 @@ export class NativeHudBigMessages {
   const out:DrawnHudBigMessages={};
   // DrawOddJobMessage(true): OddJob2's cycle steps on whole frames.
   this.frameClock+=dtMs;
-  while(this.frameClock>=FRAME_MS){this.frameClock-=FRAME_MS;this.stepOddJob2(FRAME_MS);}
+  while(this.frameClock>=FRAME_MS){this.frameClock-=FRAME_MS;this.stepOddJob2(HUD_STEP_MS);}
   const titleText=this.text[STYLE_BOTTOM_RIGHT];
   if(this.text[STYLE_LIGHT_BLUE_TOP])out.lightBlueTop=this.text[STYLE_LIGHT_BLUE_TOP];
   if(this.text[STYLE_MIDDLE_SMALLER])out.middleSmaller=this.text[STYLE_MIDDLE_SMALLER];
@@ -80,7 +83,7 @@ export class NativeHudBigMessages {
   return out;
  }
  private stepOddJob2(stepMs:number){
-  if(this.oddJob2OffTimer>0)this.oddJob2OffTimer-=stepMs;
+  if(this.oddJob2OffTimer>0)this.oddJob2OffTimer=Math.fround(this.oddJob2OffTimer-stepMs);
   // The cycle's frame is drawn, its last step included, unless the off timer is still running as it starts.
   this.oddJob2Drawn=!!this.text[STYLE_WHITE_MIDDLE_SMALLER]&&this.oddJob2OffTimer<=0;
   if(!this.oddJob2Drawn)return;

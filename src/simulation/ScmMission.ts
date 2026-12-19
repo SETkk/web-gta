@@ -18,7 +18,8 @@ import {saveOrRetrieveDataForThisFrame,type CarRecordingVehicle,type RecordedPat
 import type {ScmRecordingAssets} from '../engine/ScmVehicleRecordings';
 import {TRAIN_STATIONS,TRAIN_TYPES} from './nativeTrainTracks';
 import {ScmRuntime} from '../engine/ScmRuntime';
-import {scriptThingHandle} from '../engine/ScmFires';
+import {scriptFireRecord} from '../engine/ScmFires';
+import {scriptThingHandle} from '../engine/scriptThingHandle';
 import {CREATED_CRUISE_SPEED,type ScriptCarTaskHandle,type CoordinateDriveTaskOptions,type EscortSide} from './ScriptCarMissions';
 import {ScmCameraFade} from '../engine/ScmCameraFade';
 import {type MissionVoice,speechLengthMs,MISSION_AUDIO_COUNT,scriptBankOfSample,SCRIPT_BANK_NULL} from '../engine/ScmMissionAudio';
@@ -83,6 +84,7 @@ import {ScmDecisionMakers,type ScmDecisionMaker} from '../engine/ScmDecisionMake
 import {scriptedPedOrder,type ScriptedPedOrder} from './nativeScriptedPedTasks';
 import {PlayerScriptTasks} from './playerScriptTasks';
 import {ScmRopes} from './ScmRopes';
+import {nativeDistanceSquared} from '../core/nativeDistance';
 import {SAM_SITE_DUMMY_DISTANCE,SAM_SITE_MODELS,samSiteStep} from './nativeSamSite';
 import {NativeAngledRect} from '../engine/nativeAngledRect';
 import {NativeRemoteControl} from './nativeRemoteControl';
@@ -343,6 +345,7 @@ export interface ScmMissionWorld {
  playerArmour?():number;
  /** The streamed-in placements of the named models (lower case) within `radius` of a native point, for the script
   * brains allocated to object models. */
+ populationCenter?():{x:number;y:number;z:number};
  worldObjectsNear?(models:ReadonlySet<string>,x:number,y:number,radius:number):{key:string;model:string;position:[number,number,number];heading:number}[];
  /** Newly created actors, once each, for ALLOCATE_STREAMED_SCRIPT_TO_RANDOM_PED. */
  visitNewStreetPeds?(visit:(ped:unknown,pedType:number,model:number)=>void):void;
@@ -494,10 +497,13 @@ export interface ScmMissionWorld {
  /** CPlayerInfo::m_nPlayerState: PLAYERSTATE_PLAYING, HAS_DIED or HAS_BEEN_ARRESTED. */
  playerState?():'playing'|'dead'|'arrested';
  /** CFireManager::ExtinguishPoint over the host's own fires, in the script's coordinates. */
+ worldFires?:ScmWorldCommands['worldFires'];
  extinguishFiresAtPoint?(point:{x:number;y:number;z:number},radius:number):void;
  /** Whether nothing solid stands between two points in the script's own coordinates. */
  lineOfSightClear(from:{x:number;y:number;z:number},to:{x:number;y:number;z:number},
-  flags?:{buildings:boolean;vehicles:boolean;peds:boolean;objects:boolean}):boolean;
+  flags?:{buildings:boolean;vehicles:boolean;peds:boolean;objects:boolean;seeThrough?:boolean}):boolean;
+ dismissSolicitation?():void;
+ scriptPedRegisteredAtAttractor?(ped:unknown):boolean;
  scriptPedDeadCandidates?(ped:unknown|undefined):readonly {position:{x:number;y:number;z:number};ducking:boolean}[];
  /** CStreaming's random vehicle model in memory, with the class it belongs to. */
  randomVehicleInMemory():{model:number;vehicleClass:number}|undefined;
@@ -908,6 +914,7 @@ export interface ScmMissionWorld {
  /** CWanted::ClearWantedLevelAndGoOnParole on the player's. */
  playerGoOnParole?():void;
  /** A script car's handling model flags (m_nModelFlags), which set vehicleFlags.bIsBig among others. */
+ scriptVehicleOnRails?(car:unknown):boolean;
  scriptVehicleModelFlags?(car:unknown):number;
  /** CVehicle::m_fDirtLevel. */
  setScriptVehicleDirtLevel?(car:unknown,level:number):void;
@@ -1685,8 +1692,15 @@ export class ScmMission {
    isPlayerPressingHorn:()=>this.host('playerPressingHorn','IS_PLAYER_PRESSING_HORN')(),
    // GetCurrentPopulationZoneType (ZoneCommands.cpp:87): CPopCycle::m_nCurrentZoneType.
    currentPopulationZoneType:()=>this.host('populationZoneType','GET_CURRENT_POPULATION_ZONE_TYPE')(),
-   // CTaskComplexProstituteSolicit::GetRidOfPlayerProstitute: the browser has no prostitute's solicit task to end.
-   getRidOfPlayerProstitute:()=>{},
+   // CTaskComplexProstituteSolicit::GetRidOfPlayerProstitute only affects the current owner.
+   getRidOfPlayerProstitute:()=>this.world.dismissSolicitation?.(),
+   // CPopulation::ManageAllPopulation forces a placement pass without stepping AI or missiles.
+   manageAllPopulation:()=>{
+    this.nextBrainScan=this.nextSamScan=this.nextGarageDoorScan=0;
+    this.processObjectBrains(this.clockMs);
+    this.processSamSites(this.clockMs,0);
+    this.processGarageDoors(this.clockMs);
+   },
    pedAnimProgress:(handle,animation)=>handle===PLAYER_PED_HANDLE?this.host('playerAnimProgress','GET_CHAR_ANIM_CURRENT_TIME')(animation):this.world.scriptPedAnimProgress(this.livePed(handle),animation),
    setPedAnimSpeed:(handle,animation,speed)=>{this.host('setScriptPedAnim','SET_CHAR_ANIM_SPEED')(handle===PLAYER_PED_HANDLE?undefined:this.livePed(handle),animation,{speed});},
    setPedAnimProgress:(handle,animation,progress)=>{this.host('setScriptPedAnim','SET_CHAR_ANIM_CURRENT_TIME')(handle===PLAYER_PED_HANDLE?undefined:this.livePed(handle),animation,{progress});},
@@ -1941,9 +1955,14 @@ export class ScmMission {
    activeCameraFront:()=>this.world.cameraFront(),
    activeCameraFov:()=>this.world.cameraFov(),
    activeCameraMode:()=>this.runtime.game.camera.modeToGoTo,
-   // The debug camera is the same camera here: this browser has no separate one to ask.
-   debugCameraSource:()=>this.world.cameraSource(),
-   debugCameraFront:()=>this.world.cameraFront(),
+   simpleCameraVehicleAppearance:()=>{
+    const target=this.runtime.game.camera.targetEntity;
+    if(target?.kind!=='vehicle'||!this.vehicles.exists(target.handle))return undefined;
+    const car=this.vehicles.entity(target.handle);
+    if(car&&this.world.scriptVehicleOnRails?.(car))return nativeVehicleAppearance(this.world.scriptVehicleModelFlags?.(car)??0);
+   },
+   debugCameraSource:()=>this.runtime.game.camera.debugSource,
+   debugCameraFront:()=>this.runtime.game.camera.debugFront,
    // ADD_CHAR_DECISION_MAKER_EVENT_RESPONSE and its group form write one of the six choices a decision file
    // holds for an event; the clearing forms empty that event's row.
    addPedDecisionMakerEventResponse:(decisionMaker,event,taskId,chances,inCar,onFoot)=>{
@@ -2237,7 +2256,7 @@ export class ScmMission {
     if(z<=-100)z=this.findGroundZForCoord(x,y);
     this.coronaQueue.push({id,position:[x,y,z],size,color:[r&255,g&255,b&255],coronaType:coronaType&255,flareType:flareType&255,range:150,pullTowardsCamera:Math.fround(.2)});
    },
-   // AUTHORED capacity integration: scripts share 48 slots with one another; ped/car shadows still use separate render pools.
+   // CShadows::StoreShadowToBeRendered reserves script slots before the dynamic ped and car submissions.
    drawShadow:(type,x,y,z,angle,length,intensity,r,g,b)=>{const shadow=scriptShadow(type,x,y,z,angle,length,intensity,r,g,b);if(shadow)this.scriptShadows.store(shadow);},
    addSmokeParticle:(x,y,z,vx,vy,vz,r,g,b,a,size,life)=>{this.host('addScriptSmokeParticle','ADD_SMOKE_PARTICLE')([x,y,z],[vx,vy,vz],r,g,b,a,size,life);},
    setGunshotSenseRangeForRiot2:range=>{this.runtime.game.gunshotSenseRangeForRiot2=Math.fround(range);},
@@ -2574,6 +2593,7 @@ export class ScmMission {
    useDetonator:()=>{this.host('useDetonator','USE_DETONATOR')();},
    createRandomCarForCarPark:(x,y,z,heading)=>{this.host('createRandomCarForCarPark','CREATE_RANDOM_CAR_FOR_CAR_PARK')(x,y,z,heading);},
    clearAreaOfPeds:(min,max)=>{this.host('clearPedsInBox','CLEAR_AREA_OF_CHARS')(min,max);},
+   worldFires:this.world.worldFires,
    extinguishFiresAtPoint:(point,radius)=>{this.world.extinguishFiresAtPoint?.(point,radius);},
    // SET_CAR_TEMP_ACTION on a script car: CAutoPilot::SetTempAction for the time.
    setVehicleTempAction:(handle,action,time)=>{this.host('scriptVehicleTempAction','SET_CAR_TEMP_ACTION')(this.liveVehicle(handle),action,time/1000);},
@@ -2586,11 +2606,13 @@ export class ScmMission {
     if(!pedSightAngleAndRange({x:from.x,y:from.y},{x:frame.forward.x,y:frame.forward.y},{x:to.x,y:to.y}))return false;
     return this.world.lineOfSightClear(from,{x:to.x,y:to.y,z:to.z+PED_SIGHT_TARGET_RAISE});
    },
-   pedCanSeeDeadPed:handle=>{ // AUTHORED: cached on-foot scanner; complete native task states, occupants and camera-ignore flags remain partial.
+   // CPedGeometryAnalyser::CanPedTargetPed tests buildings and objects, allowing
+   // see-through surfaces. The final doCameraIgnoreCheck argument is false.
+   pedCanSeeDeadPed:handle=>{
     const player=handle===PLAYER_PED_HANDLE,ped=player?undefined:this.livePed(handle),from=player?this.world.playerPed().position:this.peds.positionOf(handle),heading=(player?this.world.playerPed().heading??0:this.peds.headingOf(handle))*Math.PI/180,forward=headingFrame(heading).forward;
     for(const candidate of this.host('scriptPedDeadCandidates','CAN_CHAR_SEE_DEAD_CHAR')(ped)){
-     const to={...candidate.position,z:candidate.position.z+(candidate.ducking?-.25:.75)};
-     if(pedCanTargetPoint(from,forward,to)&&this.world.lineOfSightClear({...from,z:from.z+.75},to,{buildings:true,vehicles:false,peds:false,objects:true}))return true;
+     const f=Math.fround,to={...candidate.position,z:f(f(candidate.position.z)+(candidate.ducking?-.25:.75))};
+     if(pedCanTargetPoint(from,forward,to)&&this.world.lineOfSightClear({...from,z:f(f(from.z)+.75)},to,{buildings:true,vehicles:false,peds:false,objects:true,seeThrough:true}))return true;
     }return false;
    },
    // CRadar's blip carries the entry-exit nearest the point the command names, by the manager's own lookup.
@@ -2772,15 +2794,20 @@ export class ScmMission {
    // AUTHORED: live map reservations, direct approach and registered script-brain handoff; full queue/task graph remains partial.
    useClosestMapAttractor:(ped,radius,model,_x,_y,_z,name)=>this.useClosestMapAttractor(ped,radius,model,name),
    closestMapAttractorUser:(x,y,z,radius,model,name)=>{const effect=this.findMapAttractor({x,y,z},radius,model,name);if(!effect)return -1;for(const [ped,use]of this.mapAttractorUses)if(use.effect.key===effect.key&&use.arrived)return ped;return -1;},
-   pedUsesMapAttractor:ped=>this.mapAttractorUses.has(ped),
+   // CPedAttractorManager::IsPedRegisteredWithEffect also visits m_Scripted.
+   pedUsesMapAttractor:ped=>{
+    if(this.registeredWithAttractor(ped))return true;
+    const entity=this.peds.entity(ped);
+    return !!entity&&!!this.world.scriptPedRegisteredAtAttractor?.(entity);
+   },
    taskUseAttractor:(char,attractor)=>{
     const effect=this.scriptAttractor(attractor);if(!effect)return;
     // iOS 0x1001f6178 puts the fixed effect address into the task. The handle is only checked at dispatch from SCM.
     if(char===-1)this.runtime.game.sequences.addTaskToActiveSequence({kind:'useScriptedAttractor',slot:effect.slot});
     else this.useAttractor(char,effect.slot,true,TASK_USE_ATTRACTOR_COMMAND);
    },
-   // AUTHORED integration: the existing scripted-attractor sequences expose their first registered user's arrival.
-   // Native 0x1001eece8 / GetPedUsingEffect reads the arrived queue head, not proximity; general queueing is partial.
+   // CPedScriptedAttractor (0x5EEA30) has exactly one slot. GetPedUsingEffect
+   // returns its arrived head while an approach only counts as registration.
    pedIsAtScriptedAttractor:(ped,attractor)=>{
     const effect=this.scriptAttractor(attractor);if(!effect)return false;
     const user=this.scriptAttractorUser(effect.slot);
@@ -3568,17 +3595,25 @@ export class ScmMission {
   * can turn), turned and fired as nativeSamSite.ts says, and given back to the map once the player is past 750. */
  private processSamSites(nowMs:number,timeStepMs:number){
   const near=this.world.worldObjectsNear,objects=this.runtime.game.objects;if(!near)return;
-  const previous=this.samClockMs??nowMs;this.samClockMs=nowMs;
+  const previous=this.samClockMs??nowMs;if(timeStepMs>0)this.samClockMs=nowMs;
   if(nowMs>=this.nextSamScan){
    this.nextSamScan=nowMs+500;
-   const player=this.world.playerPed().position,found=near(SAM_MODELS,player.x,player.y,SAM_SITE_DUMMY_DISTANCE),seen=new Set<string>();
+   const player=this.world.populationCenter?.()??this.world.playerPed().position,found=near(SAM_MODELS,player.x,player.y,SAM_SITE_DUMMY_DISTANCE),seen=new Set<string>();
    for(const f of found){
+    const [x,y,z]=f.position;
+    if(nativeDistanceSquared(player,{x,y,z})>=SAM_SITE_DUMMY_DISTANCE**2)continue;
     seen.add(f.key);if(this.samSites.has(f.key))continue;
-    const [x,y,z]=f.position,site=objects.adoptWorld(f.model,{x,y,z},f.heading,f.key);
+    const site=objects.adoptWorld(f.model,{x,y,z},f.heading,f.key);
     if(this.world.takeWorldObject?.(f.key,true))site.worldPlacement=undefined;
     this.samSites.set(f.key,site.handle);
    }
-   for(const [key,handle] of this.samSites)if(!seen.has(key)){if(objects.exists(handle))objects.remove(handle);this.world.takeWorldObject?.(key,false);this.samSites.delete(key);}
+   for(const [key,handle] of this.samSites)if(!seen.has(key)){
+    if(objects.exists(handle)){
+     if(objects.at(handle).heldBy?.ped===PLAYER_PED_HANDLE)continue;
+     objects.remove(handle);
+    }
+    this.world.takeWorldObject?.(key,false);this.samSites.delete(key);
+   }
   }
   if(!this.samSites.size||!(timeStepMs>0))return;
   const game=this.runtime.game,target=this.world.samSiteTarget?.(),enabled={area51:game.area51SamSite,carrier:game.aircraftCarrierSamSite};
@@ -3613,12 +3648,12 @@ export class ScmMission {
   if(!near||!scripts.count)return;
   const brains=game.scriptBrains.brains,models=new Set<string>();
   for(const brain of brains)if(brain.typeOfBrain===BRAIN_OBJECT&&typeof brain.model==='string')models.add(brain.model.toLowerCase());
-  const player=this.world.playerPed().position,seen=new Set<string>();
+  const player=this.world.populationCenter?.()??this.world.playerPed().position,seen=new Set<string>();
   if(models.size)for(const found of near(models,player.x,player.y,OBJECT_DUMMY_DISTANCE)){
-   const [x,y,z]=found.position,distance=Math.hypot(player.x-x,player.y-y,player.z-z);
+   const [x,y,z]=found.position,distanceSq=nativeDistanceSquared(player,{x,y,z});
    let record=this.brainObjects.get(found.key);
    if(!record){
-    if(!(distance<OBJECT_DUMMY_DISTANCE))continue;
+    if(!(distanceSq<OBJECT_DUMMY_DISTANCE**2))continue;
     const index=brains.findIndex(b=>b.typeOfBrain===BRAIN_OBJECT&&typeof b.model==='string'&&b.model.toLowerCase()===found.model.toLowerCase());if(index<0)continue;
     const brain=brains[index];
     const adopted=game.objects.adoptWorld(brain.model!,{x,y,z},found.heading,found.key);
@@ -3629,7 +3664,7 @@ export class ScmMission {
      if(scripts.at(proper).memory)record.thread=this.runtime.startNewStreamedScript(proper,[record.handle],BRAIN_OBJECT)?.thread;
      else this.adapterRef.requestStreamedScript?.(proper);
     }
-   }else if(distance>OBJECT_DUMMY_DISTANCE&&!this.brainObjectNear(record,player))continue;
+   }else if(distanceSq>OBJECT_DUMMY_DISTANCE**2&&!this.brainObjectNear(record,player))continue;
    seen.add(found.key);
    // A window streamed in since brings the map's copy back: it stays out while the script's own is drawn.
    if(record.taken)this.world.takeWorldObject?.(found.key,true);
@@ -3637,7 +3672,7 @@ export class ScmMission {
    // its thread record unterminated, so it is not started over and over.
    if(!record.wanted||record.thread&&!record.thread.terminated)continue;
    const brain=brains[record.brain];
-   if(!brain||brain.typeOfBrain!==BRAIN_OBJECT||!(distance<brain.activationRadius))continue;
+   if(!brain||brain.typeOfBrain!==BRAIN_OBJECT||!(distanceSq<brain.activationRadius**2))continue;
    const index=scripts.properIndexFromScriptIndex(brain.streamedScriptIndex);if(index<0)continue;
    this.adapterRef.requestStreamedScript?.(index);
    record.thread=this.runtime.startNewStreamedScript(index,[record.handle],BRAIN_OBJECT)?.thread;
@@ -3654,8 +3689,8 @@ export class ScmMission {
  /** Whether a brain's object (where it stands now) is within the dummy distance of the player, in 3D. */
  private brainObjectNear(record:{handle:number},player:{x:number;y:number;z:number}){
   const objects=this.runtime.game.objects;if(!objects.exists(record.handle))return false;
-  const p=objects.at(record.handle).position;
-  return Math.hypot(player.x-p.x,player.y-p.y,player.z-p.z)<=OBJECT_DUMMY_DISTANCE;
+  const object=objects.at(record.handle);
+  return object.heldBy?.ped===PLAYER_PED_HANDLE||nativeDistanceSquared(player,object.position)<=OBJECT_DUMMY_DISTANCE**2;
  }
  /** The low 16 bits of a rand() for the iOS rolls that take them: the stream gives 15 bits, so two draws make one. */
  private randomSample16(){return ((this.random.next()&1)<<15|this.random.next())&0xffff;}
@@ -3848,8 +3883,12 @@ export class ScmMission {
  usingScriptAttractor(entity:object){
   if(!this.scriptAttractorUsers.size&&!this.mapAttractorUses.size)return false;
   const ped=this.peds.handleOf(entity);if(ped===undefined)return false;
+  return this.registeredWithAttractor(ped);
+ }
+ private registeredWithAttractor(ped:number){
   if(this.mapAttractorUses.has(ped))return true;
-  for(const [slot,use] of this.scriptAttractorUsers)if(use.ped===ped)return this.scriptAttractorUser(slot)!==undefined;
+  if(!this.scriptAttractorUsers.size)return false;
+  for(const [slot,use] of this.scriptAttractorUsers)if(use.ped===ped&&this.scriptAttractorUser(slot))return true;
   return false;
  }
  scanScriptAttractor(entity:object){
@@ -5243,6 +5282,47 @@ export class ScmMission {
   if(handles)handles.add(handle);else this.interiorLoot.set(room,new Set([handle]));
  }
 
+ /** FurnitureManager_c's lounge and bedroom groups. The room schedules are
+  * unreversed. Use opposite walls, keep a central aisle and place the loose
+  * television relative to its stand so both share the same room rotation. */
+ private furnishLivingSpace(room:NativeInteriorRoom){
+  const lounge=room.definition.type===INTERIOR_ROOM_TYPE.lounge;
+  const items=lounge?['cj_tv_table1','med_couch_1','med_tv_1']:['med_bed_1','med_cabinet_1'];
+  if(this.runtime.game.objects.count+items.length>MAX_SCRIPT_OBJECTS)return;
+  const bounds=items.map(model=>this.world.objectModelBounds!(model));
+  if(bounds.includes(undefined))return;
+  this.furnishedRooms.add(room);
+  for(let i=0;i<2;i++){
+   const box=bounds[i];if(!box)continue;
+   const footprint=furnitureFootprint(box,false);
+   if(!footprint.width||!footprint.depth||footprint.depth*2>=room.width)continue;
+   const turn=(i===0)===(room.definition.seed%2===0)?1:3;
+   const x=turn===1?0:room.width-footprint.depth;
+   const item={...footprint,maxAngle:0,allowsWindow:false,tall:!lounge&&i===1};
+   for(let y=room.depth-footprint.width;y>=1;y--){
+    const point=room.pointAt(x+.5,y+.5,0);
+    const floor=this.world.groundLevel(point.x,point.y,point.z+.5);
+    if(floor===undefined||Math.abs(floor-point.z)>.5)continue;
+    const lift=floor-point.z-box.min.z;
+    const placed=room.placeFloorFurniture(item,{x,y,lift,turn},()=>0,(matrix,local)=>{
+     const object=this.createInteriorFurniture(room,items[i],matrix,true);
+     if(!object)return;
+     const tv=bounds[2];
+     if(i===0&&tv){
+      const midX=(box.min.x+box.max.x-tv.min.x-tv.max.x)*.5;
+      const midY=(box.min.y+box.max.y-tv.min.y-tv.max.y)*.5;
+      const sign=turn===1?1:-1;
+      const pose=room.surfaceFurniturePose({x:local.x+room.width*.5-sign*midY,y:local.y+room.depth*.5+sign*midX,
+       lift:lift+box.max.z,heading:90*turn},tv.min.z);
+      this.createInteriorLoot(room,items[2],pose.matrix,pose.local);
+     }
+     return object;
+    });
+    if(placed)break;
+   }
+  }
+ }
+
  /** The bundled kitchen uses models already in the world archive. Wait for both collision
   * models before placing the counter, so asset arrival order cannot change the layout. */
  updateInteriorFurnishings(rooms:readonly NativeInteriorRoom[]|undefined,burglaryHouse:boolean){
@@ -5250,7 +5330,11 @@ export class ScmMission {
   if(!burglaryHouse||!rooms?.length||!this.world.objectModelBounds)return;
   const objects=this.runtime.game.objects;
   for(const room of rooms){
-   if(room.definition.type!==INTERIOR_ROOM_TYPE.kitchen||this.furnishedRooms.has(room))continue;
+   if(this.furnishedRooms.has(room))continue;
+   if(room.definition.type===INTERIOR_ROOM_TYPE.lounge||room.definition.type===INTERIOR_ROOM_TYPE.bedroom){
+    this.furnishLivingSpace(room);continue;
+   }
+   if(room.definition.type!==INTERIOR_ROOM_TYPE.kitchen)continue;
    const counter=this.world.objectModelBounds(KITCHEN_COUNTER),appliance=this.world.objectModelBounds(KITCHEN_APPLIANCE);
    if(counter===undefined||appliance===undefined||objects.count+2>MAX_SCRIPT_OBJECTS)continue;
    this.furnishedRooms.add(room);
@@ -5724,10 +5808,10 @@ export class ScmMission {
  /* The fires the script has started, for a host to burn where CFireManager's own table says. A fresh array
   * each time, because two callers comparing two results is worth more than the one allocation it saves: the
   * records inside it are built anyway, and a shared array quietly makes those two results the same one. */
- /** Script fires the world put out, by their table index. */
- scriptFiresWentOut(keys:readonly number[]){for(const key of keys)this.runtime.game.fires.putOut(key);}
+ /** Script fires the world put out, by their full script handle. */
+ scriptFiresWentOut(keys:readonly number[]){for(const key of keys)this.runtime.game.fires.putOutHandle(key);}
  scriptFires(){
-  const out:{key:number;position:{x:number;y:number;z:number};strength:number;generations:number;player?:boolean}[]=[];
+  const out:ReturnType<typeof scriptFireRecord>[]=[];
   this.runtime.game.fires.fires.forEach((fire,index)=>{
    if(!fire.active||!fire.createdByScript)return;
    // CFire::ProcessFire keeps a fire on its ped at the ped's position; a ped that is gone takes it with him.
@@ -5742,8 +5826,7 @@ export class ScmMission {
     fire.position={x:at.x,y:at.y,z:at.z};
    }
    // Native axes, as the weapon system's fire pool keeps every other fire.
-   out.push({key:index,position:{x:fire.position.x,y:fire.position.y,z:fire.position.z},
-    strength:fire.strength,generations:fire.generationsAllowed,...fire.ped===PLAYER_PED_HANDLE?{player:true}:{}});
+   out.push(scriptFireRecord(fire,index,PLAYER_PED_HANDLE));
   });
   return out;
  }

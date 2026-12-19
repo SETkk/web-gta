@@ -15,7 +15,14 @@ export interface Vec3 {x:number;y:number;z:number}
  * of the three that force the car camera (ENTER_CAR, CARJACK, OPEN_DOOR) or the one that forces the on-foot
  * camera (EXIT_CAR). */
 export interface PlayerCameraState {inVehicle:boolean;enteringCar:boolean;exitingCar:boolean}
+// CCamera::GetArrPosForVehicleType receives the numeric appearance cast to eVehicleType.
+// Appearance 4 indexes PLANE and 5 indexes BOAT in that enum.
+const zoomColumn=[-1,0,1,2,4,3];
+const carZoomValues=[[-1,-.2,-3.2,.05,-2.41],[1,1.4,.65,1.9,6.49],[6,6,15.9,15.9,15]];
 export class ScmCamera {
+ /** TheCamera.m_aCams[2] starts with CCam::Init's downward front, independent of the active slot. */
+ readonly debugSource={x:0,y:0,z:0};
+ readonly debugFront={x:0,y:0,z:-1};
  lookingAtPlayer=true;lookingAtVector=false;
  modeToGoTo=MODE_FOLLOWPED;typeOfSwitch=SWITCH_INTERPOLATION;whoIsInControlOfTheCamera=0;
  /** SET_FIXED_CAMERA_POSITION's source and its up offset. */
@@ -49,9 +56,24 @@ export class ScmCamera {
  /** The zoom the script sets goes to the follow-ped camera or the car one, by which mode is active, and to
   * neither in any other mode. */
  zoomFollowPed=0;zoomCamOnAString=0;
- setCameraZoom(zoomMode:number,activeMode:number){
-  if(activeMode===MODE_FOLLOWPED)this.zoomFollowPed=zoomMode;
-  else if(activeMode===MODE_CAM_ON_A_STRING)this.zoomCamOnAString=zoomMode;
+ pedZoomValueScript=0;carZoomValueScript=0;
+ /** CCamera::SetZoomValueCamStringScript (0x50C1B0) delegates to
+  * CCamera::SetZoomValueFollowPedScript (0x50C160) for targets outside STATUS_SIMPLE. */
+ setCameraZoom(value:number,activeMode:number,simpleAppearance?:number){
+  const mode=value<<16>>16;
+  if(activeMode===MODE_FOLLOWPED)this.zoomFollowPed=mode;
+  else if(activeMode===MODE_CAM_ON_A_STRING){
+   this.zoomCamOnAString=mode;
+   if(simpleAppearance!==undefined){
+    const zoom=carZoomValues[mode]?.[zoomColumn[simpleAppearance]];
+    if(zoom===undefined)return;
+    this.carZoomValueScript=Math.fround(zoom);
+    this.useScriptZoomValueCar=true;
+    return;
+   }
+  }else return;
+  this.pedZoomValueScript=Math.fround(mode===1?1.5:mode===2?2.9:.25);
+  this.useScriptZoomValuePed=true;
  }
  /** TheCamera::m_nCarZoom and m_bDisableFirstPersonInCar, which the two in-car camera commands set. */
  carZoom=1;disableFirstPersonInCar=false;

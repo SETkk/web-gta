@@ -1,5 +1,5 @@
 import {requireAsset} from '../assets/binary';
-import {scriptThingHandle} from './ScmFires';
+import {scriptThingHandle} from './scriptThingHandle';
 /* The decision makers a script loads, pinned gta-reversed ead3051. The command body is reversed in
  * `CharacterCommands.cpp` (`LoadCharDecisionMaker`), and so is the name table it goes through
  * (`CDecisionMakerTypesFileLoader::GetPedDMName` 0x600860 and `GetGrpDMName` 0x600880); the file reader that

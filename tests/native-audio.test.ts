@@ -768,3 +768,20 @@ test('a scripted boat starts its native engine loop and BOAT_STOP ends it withou
  await frames(e,b,452,()=>worldBoatAudioInput(b,true),8);
  expect(audio.engineSounds[2]?.inUse).not.toBe(true);
 });
+
+test('the train driver modulates the motor and releases the player loop on exit',async()=>{
+ const e=engine(),key={};await flush();
+ const input=car({playerDriver:true,playerInVehicle:true,status:'player',padAccelerate:1,padBrake:0,
+  train:{speed:.5,clockwise:false,front:true,notOnARailRoad:false,carriage:1}});
+ await frames(e,key,537,()=>input,6);
+ const front=e.vehicle(key,537)!;
+ expect(front.engineSounds[1]!.volume-2*front.eventVolume).toBeCloseTo(3,5);
+ expect(front.skid.active).toBeTruthy();
+ input.train!.clockwise=true;input.padBrake=1;
+ await frames(e,key,537,()=>input,2);
+ expect(front.engineSounds[1]!.volume-2*front.eventVolume).toBeCloseTo(-3,5);
+ input.playerDriver=input.playerInVehicle=false;input.status='physics';
+ await frames(e,key,537,()=>input,2);
+ expect(front.skid.active).toBeFalsy();
+ expect(front.engineSounds[1]!.volume-2*front.eventVolume).toBeCloseTo(0,5);
+});

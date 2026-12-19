@@ -9,7 +9,7 @@ import {DEFAULT_CONTACT_SURFACE_BRIGHTNESS} from '../world/nativePostEffects';
  * - each carriage behind is set its own length along the rails from the one before, so the train runs engine
  *   first: behind it for a clockwise train (which runs up the track's distance) and ahead of the one before
  *   otherwise.
- * Mission trains do not stop at stations. Player train controls and derailment, passengers, and
+ * Mission trains do not stop at stations. Passenger AI and
  * TrainHitStuff are not modelled. Everything is native (x east, y north, z up); speeds are units per 50 fps step. */
 type V3=[number,number,number];
 /** A carriage model's dimensions as ProcessControl reads them: the collision bounding box's y extent and its lowest
@@ -80,7 +80,17 @@ export function skipTrainToAllowedStation(train:NativeTrainCarriage,stationDist:
  if(plan){engine.railDistance=plan.railDistance;engine.speed=plan.speed;}
  return plan;
 }
+export interface TrainControls {accelerate:number;brake:number}
+/** CTrain::ProcessControl (0x6F86A0) compares the two segments behind the front carriage. */
+export function trainCurveDerails(nodes:readonly TrainNode[],index:number,speed:number){
+ if(Math.abs(speed)<=1||nodes.length<3)return false;
+ const n=nodes.length,a=nodes[index],b=nodes[(index+n-1)%n],c=nodes[(index+n-2)%n];
+ const x=a.x-b.x,y=a.y-b.y,z=a.z-b.z,u=b.x-c.x,v=b.y-c.y,w=b.z-c.z;
+ const length=Math.hypot(x,y,z)*Math.hypot(u,v,w);
+ return length>0&&(x*u+y*v+z*w)/length<.996;
+}
 export class NativeTrainCarriage {
+ padAccelerate=0;padBrake=0;
  trackId=0;nodeIndex=0;
  /** m_fCurrentRailDistance, m_fTrainSpeed (signed by direction), m_fLength, m_fTrainGas and m_fTrainBrake. */
  railDistance=0;speed=0;length=0;gas=0;brake=0;
@@ -119,7 +129,8 @@ export class NativeTrainCarriage {
  carriagesPulled(){let n=0;for(let c=this.next;c;c=c.next)n++;return n;}
  /** ProcessControl for a carriage on its rails. `timeStep` is CTimer's step in fiftieths of a second, `nowMs` the
   * game clock. */
- processControl(tracks:readonly TrainTrack[],timeStep:number,nowMs:number,cityUnlocked=0,stations?:readonly number[],lighting?:TrainLighting){
+ processControl(tracks:readonly TrainTrack[],timeStep:number,nowMs:number,cityUnlocked=0,stations?:readonly number[],lighting?:TrainLighting,driver?:TrainControls){
+  if(this.notOnARailRoad)return;
   const track=tracks[this.trackId],nodes=track.nodes,count=nodes.length,total=track.totalLength;
   const old=[...this.position] as V3;
   if(!this.isFront){
@@ -128,27 +139,35 @@ export class NativeTrainCarriage {
   }else{
    const pulled=this.carriagesPulled();
    if(!this.clockwise)this.speed=-this.speed;
-   // Not the player's train (STATUS_TRAIN_MOVING): towards the cruise speed, held at a station for its time.
-   const streak=this.model.model===538;
-   let target=this.cruiseSpeed;
-   const atStation=(nowMs-this.timeWhenStoppedAtStation)>>>0;
-   const boarding=streak?20_000:10_000,depart=boarding+8_000;
-   if(atStation<boarding){
-    target=0;
-    if(!this.stoppedAtStation)for(let c:NativeTrainCarriage|undefined=this;c;c=c.next){c.stoppedAtStation=true;c.passengersCanEnterAndLeave=true;}
-   }else if(atStation<depart){
-    target=0;
-    if(this.stoppedAtStation)for(let c:NativeTrainCarriage|undefined=this;c;c=c.next)c.passengersCanEnterAndLeave=false;
-   }else if(atStation<depart+4_000){
-    if(this.stoppedAtStation)for(let c:NativeTrainCarriage|undefined=this;c;c=c.next)c.stoppedAtStation=false;
-   }else if(this.stopsAtStations){
-    const station=trainStationControl(this,total,stations??stationDistances(tracks));
-    if(station.stop){target=0;this.timeWhenStoppedAtStation=nowMs;}
-    else target=Math.min(target,station.speed);
+   this.padAccelerate=(driver?.accelerate??0)/255;this.padBrake=(driver?.brake??0)/255;
+   if(driver){
+    const {accelerate,brake}=driver;
+    if(Math.abs(this.speed)<.001){this.gas=accelerate-brake;this.brake=0;}
+    else if(this.speed>0){this.gas=accelerate;this.brake=brake;}
+    else{this.gas=-brake;this.brake=accelerate;}
+   }else{
+    // Not the player's train (STATUS_TRAIN_MOVING): towards the cruise speed, held at a station for its time.
+    const streak=this.model.model===538;
+    let target=this.cruiseSpeed;
+    const atStation=(nowMs-this.timeWhenStoppedAtStation)>>>0;
+    const boarding=streak?20_000:10_000,depart=boarding+8_000;
+    if(atStation<boarding){
+     target=0;
+     if(!this.stoppedAtStation)for(let c:NativeTrainCarriage|undefined=this;c;c=c.next){c.stoppedAtStation=true;c.passengersCanEnterAndLeave=true;}
+    }else if(atStation<depart){
+     target=0;
+     if(this.stoppedAtStation)for(let c:NativeTrainCarriage|undefined=this;c;c=c.next)c.passengersCanEnterAndLeave=false;
+    }else if(atStation<depart+4_000){
+     if(this.stoppedAtStation)for(let c:NativeTrainCarriage|undefined=this;c;c=c.next)c.stoppedAtStation=false;
+    }else if(this.stopsAtStations){
+     const station=trainStationControl(this,total,stations??stationDistances(tracks));
+     if(station.stop){target=0;this.timeWhenStoppedAtStation=nowMs;}
+     else target=Math.min(target,station.speed);
+    }
+    const want=target/50-this.speed;
+    if(want>0){this.gas=Math.min(want*30,1)*255;this.brake=0;}
+    else{this.gas=0;this.brake=Math.min(want*-30,1)*255;}
    }
-   const want=target/50-this.speed;
-   if(want>0){this.gas=Math.min(want*30,1)*255;this.brake=0;}
-   else{this.gas=0;this.brake=Math.min(want*-30,1)*255;}
    if(this.forceSlowDown){
     const crossing=nearestLockedCrossing(this.position,cityUnlocked);
     if(crossing&&crossing.distance<230){

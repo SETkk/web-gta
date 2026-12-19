@@ -219,3 +219,89 @@ describe('SkipToNextAllowedStation',()=>{
   expect(Math.hypot(cars[1].position[0]-cars[0].position[0],cars[1].position[1]-cars[0].position[1])).toBeGreaterThan(10);
  });
 });
+
+test('player controls bypass station waits and brake in either track direction',()=>{
+ for(const clockwise of [false,true]){
+  const [c]=createMissionTrain(tracks,{x:1725.55,y:-1953.278,z:12.5},clockwise,10,model);
+  c.forceSlowDown=false;
+  const step=(accelerate:number,brake:number)=>c.processControl(tracks,1,500,3,undefined,undefined,{accelerate,brake});
+  const sign=clockwise?1:-1;
+  c.speed=0;step(255,0);
+  expect(sign*c.speed).toBeCloseTo(255/256*.002/4*.999750018,8);
+  c.speed=.01*sign;step(0,255);
+  expect(c.brake).toBe(255);expect(sign*c.speed).toBeLessThan(.01);
+  c.speed=0;step(0,255);
+  expect(sign*c.speed).toBeLessThan(0);
+  c.speed=-.01*sign;step(255,0);
+  expect(c.brake).toBe(255);expect(sign*c.speed).toBeGreaterThan(-.01);
+ }
+});
+test('derailment needs a sharp bend and excess speed even across the loop seam',async()=>{
+ const {trainCurveDerails}=await import('../src/simulation/nativeTrain');
+ const nodes=[[1,1],[0,0],[1,0]].map(([x,y],distance)=>({x,y,z:0,distance}));
+ expect(trainCurveDerails(nodes,0,1)).toBe(false);
+ expect(trainCurveDerails(nodes,0,-1.01)).toBe(true);
+ nodes[0].x=2;nodes[0].y=0;
+ expect(trainCurveDerails(nodes,0,1.01)).toBe(false);
+});
+
+test('general cleanup keeps the connected train while mission cleanup protects only the driver',async()=>{
+ const {WorldFleet}=await import('../src/simulation/WorldFleet');
+ const [a,b]=createMissionTrain(tracks,{x:1725.55,y:-1953.278,z:12.5},true,10,model);
+ const other=new NativeTrainCarriage(a.model);
+ const cars=[a,b,other].map(carriage=>({carriage,occupied:carriage===a}));
+ const removed:unknown[]=[];
+ const fleet=Object.assign(Object.create(WorldFleet.prototype),{
+  trains:new Set(cars),occupiedTrain:cars[0],removeTrainCarriage:(t:unknown)=>removed.push(t),
+ });
+ fleet.removeAllTrains();expect(removed).toEqual([cars[2]]);
+ removed.length=0;
+ other.missionTrain=false;
+ fleet.removeMissionTrains();expect(removed).toEqual([cars[1]]);
+ fleet.releaseMissionTrains();expect(a.missionTrain).toBe(true);expect(b.missionTrain).toBe(false);
+});
+
+test('a roof over even the last carriage prevents the entire train from derailing',async()=>{
+ const {WorldFleet}=await import('../src/simulation/WorldFleet');
+ const {trainCurveDerails}=await import('../src/simulation/nativeTrain');
+ const cars=createMissionTrain(tracks,{x:1725.55,y:-1953.278,z:12.5},true,10,model);
+ const engine=cars[0],nodes=tracks[engine.trackId].nodes;
+ const bend=nodes.findIndex((_,i)=>trainCurveDerails(nodes,i,1.2));
+ expect(bend).toBeGreaterThanOrEqual(0);
+ const derailed:number[]=[];
+ const trains=cars.map((carriage,i)=>({carriage,occupied:i===0,applyPose(){},nativeBody:{boundsMax:{y:8}},derail(){derailed.push(i);}}));
+ let covered=true,casts=0;
+ const fleet=Object.assign(Object.create(WorldFleet.prototype),{
+  trains:new Set(trains),trainOf:new Map(trains.map(t=>[t.carriage,t])),loadedTracks:tracks,
+  sim:{world:{castRay:()=>++casts===cars.length&&covered}},trainCollisionWindows:[],beginTrainLightingStep:()=>undefined,
+ });
+ const run=()=>{
+  engine.nodeIndex=bend;engine.railDistance=nodes[bend].distance;engine.speed=1.2;
+  fleet.stepTrains(1,50000,3,{accelerate:0,brake:0});
+ };
+ run();expect(casts).toBe(2);expect(derailed).toEqual([]);
+ covered=false;casts=0;run();expect(derailed).toEqual([0,1]);
+});
+
+test('side boarding excludes moving and distant engines and restores collision on exit',async()=>{
+ const {WorldFleet}=await import('../src/simulation/WorldFleet');
+ const [carriage]=createMissionTrain(tracks,{x:1725.55,y:-1953.278,z:12.5},true,10,model);
+ Object.assign(carriage,{position:[10,20,3],right:[1,0,0],forward:[0,1,0],speed:.05});
+ const train={carriage,recordingSlot:-1,occupied:false,nativeBody:{boundsMax:{x:1.5},boundsMin:{z:-1}},
+  body:{translation:()=>({x:10,y:3,z:-20})},heading:()=>0};
+ const enabled:boolean[]=[];
+ const sim={player:{position:{x:12,y:2,z:-20}},setCrouched(){},playerCollider:{setEnabled:(on:boolean)=>enabled.push(on)},
+  playerBody:{setTranslation(){},setNextKinematicTranslation(){}}};
+ const fleet=Object.assign(Object.create(WorldFleet.prototype),{sim,trains:new Set([train])});
+ expect(fleet.boardTrain()).toBe(false);
+ carriage.speed=0;sim.player.position.x=20;
+ expect(fleet.boardTrain()).toBe(false);
+ sim.player.position.x=12;
+ expect(fleet.boardTrain()).toBe(true);
+ expect(fleet.boardTrain()).toBe(false);
+ expect(train.occupied).toBe(true);
+ fleet.leaveTrain();
+ expect(train.occupied).toBe(false);
+ expect(sim.player.position.x).toBe(12.5);
+ expect(enabled).toEqual([false,true]);
+});

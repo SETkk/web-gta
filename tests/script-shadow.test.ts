@@ -2,7 +2,7 @@ import {expect,test} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {ScmMission} from '../src/simulation/ScmMission';
 import {decodeScmInstructions,readScmHeader} from '../src/assets/scm';
-import {NativeScriptShadowQueue,scriptShadow} from '../src/render/nativeScriptShadow';
+import {limitStoredShadows,NativeScriptShadowQueue,scriptShadow} from '../src/render/nativeScriptShadow';
 const script=new Uint8Array(readFileSync('public/play/world/files/scripts/main.scm')),block=readScmHeader(script).missions[133],site=decodeScmInstructions(script,block.start,block.end).find(i=>i.opcode===0x16f)!;
 
 test('STUNT’s actual local-array operands produce its black ped blob for one frame',()=>{
@@ -23,4 +23,18 @@ test('stored script shadows stop at 48 and release every slot after rendering',(
  const queue=new NativeScriptShadowQueue(),shadow=scriptShadow(2,0,0,10,0,1,150,0,0,0)!;
  for(let n=0;n<50;n++)queue.store({...shadow,position:[n,0,10]});const frame=queue.take();expect(frame).toHaveLength(48);expect(frame[47]).toMatchObject({id:47,position:[47,0,10]});expect(queue.take()).toEqual([]);
  queue.store(shadow);expect(queue.take()[0].id).toBe(0);
+});
+
+test('script, ped and extra car shadows fill a single ordered frame budget',()=>{
+ const s=scriptShadow(1,0,0,0,0,1,255,0,0,0)!;
+ const batch=(n:number)=>Array.from({length:n},(_,id)=>({...s,id}));
+ const peds=batch(39),cars=batch(10);
+ limitStoredShadows(batch(6),peds,cars);
+ expect(peds).toHaveLength(39);
+ expect(cars.map(c=>c.id)).toEqual([0,1,2]);
+ limitStoredShadows(batch(48),peds,cars);
+ expect([peds.length,cars.length]).toEqual([0,0]);
+ const next=batch(50);
+ limitStoredShadows([],next,[]);
+ expect(next).toHaveLength(48);
 });

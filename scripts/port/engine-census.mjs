@@ -8,7 +8,7 @@
 // A citation is a claim to check, not proof the port matches.
 //
 //   node scripts/port/engine-census.mjs [--ref <gta-reversed checkout>] [--out docs/port]
-import {readFileSync,readdirSync,statSync,writeFileSync,existsSync} from 'node:fs';
+import {mkdirSync,readFileSync,readdirSync,statSync,writeFileSync,existsSync} from 'node:fs';
 import {join,relative,resolve} from 'node:path';
 const args=process.argv.slice(2),flag=name=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
 const root=process.cwd();
@@ -32,7 +32,7 @@ for(const file of walk(source).filter(f=>f.endsWith('.cpp'))){
   else if(/RH_ScopedCategoryGlobal\(\s*\)/.test(line))category='Global';
   if((m=/RH_Scoped(\w*?)Install\(\s*([\w:~]+)\s*,\s*(?:"[^"]*"\s*,\s*)?(0x[0-9A-Fa-f]{6})([^;]*)/.exec(line))){
    const address=m[3].toLowerCase(),rest=m[4];
-   const reversed=!/reversed\s*=\s*false/.test(rest)&&!stubs.has(address);
+   const reversed=!/reversed\s*=\s*false\b/i.test(rest)&&!stubs.has(address);
    functions.push({cls:cls||relative(source,file).replace(/\.cpp$/,''),category:category||relative(source,file).split('/')[0],name:m[2],address,reversed,file:relative(refRoot,file)});
   }
  }
@@ -59,6 +59,7 @@ const rows=[...classes.values()].filter(c=>c.reversed>0).sort((a,b)=>a.category.
 const totals={functions:functions.length,reversed:functions.filter(f=>f.reversed).length,cited:functions.filter(isCited).length};
 totals.citedReversed=functions.filter(f=>f.reversed&&isCited(f)).length;
 let commit='';try{commit=readFileSync(join(refRoot,'.git','HEAD'),'utf8').trim();if(commit.startsWith('ref:'))commit=readFileSync(join(refRoot,'.git',commit.slice(5)),'utf8').trim();}catch{}
+mkdirSync(outDir,{recursive:true});
 writeFileSync(join(outDir,'engine-census.json'),JSON.stringify({generated:new Date().toISOString(),reference:commit,totals,classes:rows},null,1)+'\n');
 // The gameplay classes first: what a player touches every minute.
 const GAMEPLAY=/^(CPed|CPlayerPed|CCopPed|CTask|CEvent|CAutomobile|CBike|CBmx|CQuad|CBoat|CVehicle|CPhysical|CWeapon|CProjectile|CCam|CCamera|CPad|CWanted|CPopulation|CCarCtrl|CCarAI|CAutoPilot|CPedIntelligence|CPedGroup|CFire|CExplosion|CPickups|CPlayerInfo|CWorld|CCollision)/;

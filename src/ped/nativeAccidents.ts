@@ -1,3 +1,4 @@
+import {nativeDistance} from '../core/nativeDistance';
 /* CAccidentManager (AccidentManager.cpp, reversed) and CAccident (Accident.h): the sixteen slots of the dead a medic
  * may revive, which CTaskComplexMedicTreatInjuredPed asks for the nearest free one.
  *
@@ -45,7 +46,7 @@ export class NativeAccidentManager<P extends AccidentPed> {
   let best:(Accident<P>&{ped:P})|undefined,min=Number.MAX_VALUE;
   for(const a of this.accidents){
    if(!this.isFree(a)||a.ped.headless&&ignoreHeadless||thisOne===a)continue;
-   const p=a.ped.position(),d=Math.hypot(p.x-posn.x,p.y-posn.y,p.z-posn.z);
+   const p=a.ped.position(),d=nativeDistance(p,posn);
    if(d<min){min=d;best=a;}
   }
   return best;

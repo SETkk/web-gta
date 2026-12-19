@@ -59,3 +59,12 @@ test('the timer commands name the global itself, and the clock counts it down a 
  timer.processForDisplay(globals);expect(timer.display).toBe(true);
  run(game,space,instruction(op('CLEAR_ONSCREEN_COUNTER'),[global(1032)]));timer.processForDisplay(globals);expect(timer.display).toBe(false);
 });
+
+test('an unknown timer direction leaves the script variable and beep state alone',()=>{
+ const timer=new ScmGameState().onscreenTimer,globals=new DataView(new ArrayBuffer(8));
+ globals.setInt32(4,100,true);
+ timer.addClock(4,undefined,2);
+ let beeps=0;
+ timer.process(globals,20,false,()=>beeps++);
+ expect([globals.getInt32(4,true),beeps]).toEqual([100,0]);
+});

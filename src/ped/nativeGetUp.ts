@@ -1,4 +1,4 @@
-/* CTaskSimpleGetUp (gta-reversed ead3051): the get-up at the end of a fall. StartAnim blends GETUP_FRONT when the
+/* CTaskSimpleGetUp (gta-reversed 7beed6d04d): the get-up at the end of a fall. StartAnim blends GETUP_FRONT when the
  * clump's first association carries ANIMATION_IS_FRONT (the ped lies on its front) and GETUP otherwise, at a 1000
  * blend; the ped counts as fallen (bFallenDown) until the clip passes three quarters of its length. Before the clip
  * starts, CPedPlacement::IsPositionClearOfCars tests a 0.25 sphere at the ped's origin against the vehicles: a car
@@ -21,4 +21,8 @@ export function stuckUnderCarDamage(steps:number,player:boolean,playerControlsDi
  return playerControlsDisabled?1000:0;
 }
 /** Whether the ped still counts as fallen `seconds` into a get-up clip of `duration`. */
-export function fallenDuringGetUp(seconds:number,duration:number){return seconds<duration*GET_UP_FALLEN_FRACTION;}
+export function fallenDuringGetUp(seconds:number,duration:number){
+ // CTaskSimpleGetUp::ProcessPed compares the current time against a float product.
+ const f=Math.fround;
+ return f(seconds)<f(f(duration)*GET_UP_FALLEN_FRACTION);
+}

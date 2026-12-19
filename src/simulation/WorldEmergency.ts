@@ -1,3 +1,4 @@
+import {nativeDistanceSquared2D} from '../core/nativeDistance';
 import RAPIER from '@dimforge/rapier3d-compat';
 import {Quaternion,Vector3} from 'three';
 import {healthAfterFloat32,spendPedArmour} from '../ped/damage';
@@ -120,7 +121,7 @@ export function findNearestFire(fires:readonly EmergencyFire[],point:{x:number;y
  let best:EmergencyFire|undefined,min=Number.MAX_VALUE;
  for(const f of fires){
   if(!f.active||f.script||f.beingExtinguished||f.target&&(f.target.kind==='ped'||f.target.kind==='player'))continue;
-  const d=(f.position.x-point.x)**2+(f.position.y-point.y)**2;if(d<min){min=d;best=f;}
+  const d=nativeDistanceSquared2D(f.position,point);if(d<min){min=d;best=f;}
  }
  return best;
 }

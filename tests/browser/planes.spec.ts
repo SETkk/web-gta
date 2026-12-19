@@ -49,7 +49,7 @@ test('map hangar launches an original plane into the continuous world',async({pa
     const held=sample(2494,950,1678);
     const liveGroups=fleet.popRow(8).groups;
     const after={caps:fleet.pedLimits(),cops:fleet.pedTargets().cops,rosterType:fleet.pedZone().zoneType,
-     liveGroups:fleet.pedZone().groups===liveGroups};
+     scriptType:g.missionForProfiling().runtime.world.currentPopulationZoneType(),liveGroups:fleet.pedZone().groups===liveGroups};
     // Stage the population event without changing the flight or spawning a combat encounter.
     g.pedestrians().onKill({id:-1,officer:false,pedType:'DEALER',byPlayer:true});
     const heldAfterLoss=info.dealerStrength;
@@ -60,7 +60,7 @@ test('map hangar launches an original plane into the continuous world',async({pa
  });
  expect(zones.held).toEqual({...zones.sampled,liveType:8,dealerStrength:111});
  expect(zones.before.cops).toBeGreaterThan(0);
- expect(zones.after).toEqual({caps:zones.before.caps,cops:0,rosterType:8,liveGroups:true});
+ expect(zones.after).toEqual({caps:zones.before.caps,cops:0,rosterType:8,scriptType:4,liveGroups:true});
  expect(zones.heldAfterLoss).toBe(110);
  expect(zones.grove.index).not.toBe(zones.sampled.index);
  // CHud::DrawRadar: a plane shows the altimeter beside the radar, its mark above the bar's foot once airborne.

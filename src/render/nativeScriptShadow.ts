@@ -10,9 +10,18 @@ export function scriptShadow(textureType:number,x:number,y:number,z:number,angle
  return {id:0,textureType,position:[f(x),f(y),f(z)],size:0,front:[-sin,cos],side:[cos,sin],intensity:(intensity<<16)>>16,color:[r&255,g&255,b&255],maxHeight:15,maxDistance:Infinity};
 }
 
-/** Script-owned portion of the native 48-entry, single-frame stored-shadow table. */
+const MAX_STORED_SHADOWS=48;
+/** CShadows::StoreShadowToBeRendered (0x707390) rejects later submissions once full.
+ * Script processing precedes ped pre-render and RenderExtraPlayerShadows. Static
+ * shadows and permanent scorch decals have their own tables. */
+export function limitStoredShadows(scripts:readonly ScriptShadow[],peds:LightPool[],cars:LightPool[]){
+ const available=Math.max(0,MAX_STORED_SHADOWS-scripts.length);
+ if(peds.length>available)peds.length=available;
+ if(cars.length>available-peds.length)cars.length=available-peds.length;
+}
+
 export class NativeScriptShadowQueue {
  private shadows:ScriptShadow[]=[];
- store(shadow:ScriptShadow){if(this.shadows.length<48)this.shadows.push({...shadow,id:this.shadows.length});}
+ store(shadow:ScriptShadow){if(this.shadows.length<MAX_STORED_SHADOWS)this.shadows.push({...shadow,id:this.shadows.length});}
  take(){const shadows=this.shadows;this.shadows=[];return shadows;}
 }

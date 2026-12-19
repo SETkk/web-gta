@@ -23,6 +23,7 @@ import {readSavedMapVisibility,type SavedMapVisibility} from './nativeMapVisibil
 import {readSavedBuildingSwaps,type SavedBuildingSwaps} from './nativeBuildingSwap';
 import {readSavedWeather,type SavedWeather} from '../world/nativeWeather';
 import {readSavedExtraColour,type SavedExtraColour} from '../world/LocalTimecycle';
+import type {CampaignCheckpoint} from './campaignCheckpoint';
 import {checkpointMissionTitle,readIntroCheckpoint,type IntroCheckpoint} from './introCheckpoint';
 const KEY='web-gta.progress.v1';
 export const CHECKPOINT_SLOT_COUNT=8;
@@ -95,7 +96,7 @@ function readScriptAssetRevenue(rows:unknown):ScriptAssetRevenue[]|undefined{
  }
  return assets;
 }
-interface SavedLocation {x:number;y:number;z:number;heading:number;timeMinutes:number;weekDay?:number;calendar?:SavedCalendar;armour?:number;area?:number;enexStack?:number[];enexLinks?:[number,number][];weather?:SavedWeather;extraColour?:SavedExtraColour;intro?:IntroCheckpoint;shopping?:ShoppingCheckpoint;storyUnavailable?:true}
+interface SavedLocation {x:number;y:number;z:number;heading:number;timeMinutes:number;weekDay?:number;calendar?:SavedCalendar;armour?:number;area?:number;enexStack?:number[];enexLinks?:[number,number][];weather?:SavedWeather;extraColour?:SavedExtraColour;intro?:IntroCheckpoint;campaign?:CampaignCheckpoint;shopping?:ShoppingCheckpoint;storyUnavailable?:true}
 const validEnexIndex=(i:unknown):i is number=>typeof i==='number'&&Number.isInteger(i)&&i>=0&&i<400;
 const validCheckpointLocation=(saved:SavedLocation|undefined|null):saved is SavedLocation=>!!saved&&
  [saved.x,saved.y,saved.z,saved.heading,saved.timeMinutes].every(v=>typeof v==='number'&&Number.isFinite(v))&&
@@ -240,9 +241,11 @@ export class Progression {
    const saved=data.savedLocation;
    if(validCheckpointLocation(saved)){
     const intro=readIntroCheckpoint(saved.intro);
+    // Validate the archive-dependent payload in restoreCampaign before changing the scheduler.
+    const campaign=!intro&&saved.campaign?.version===1?saved.campaign:undefined;
     this.savedLocation={x:saved.x,y:saved.y,z:saved.z,heading:saved.heading,timeMinutes:saved.timeMinutes,weekDay:typeof saved.weekDay==='number'&&Number.isInteger(saved.weekDay)&&saved.weekDay>=1&&saved.weekDay<=7?saved.weekDay:undefined,
-    calendar:readSavedCalendar(saved.calendar),armour:finite(saved.armour,255)?saved.armour:undefined,weather:readSavedWeather(saved.weather),extraColour:readSavedExtraColour(saved.extraColour),intro,shopping:readShoppingCheckpoint(saved.shopping),
-    storyUnavailable:!intro&&(saved.storyUnavailable===true||saved.intro!=null)?true:undefined,
+    calendar:readSavedCalendar(saved.calendar),armour:finite(saved.armour,255)?saved.armour:undefined,weather:readSavedWeather(saved.weather),extraColour:readSavedExtraColour(saved.extraColour),intro,campaign,shopping:readShoppingCheckpoint(saved.shopping),
+    storyUnavailable:!intro&&!campaign&&(saved.storyUnavailable===true||saved.intro!=null||saved.campaign!=null)?true:undefined,
     ...(typeof saved.area==='number'&&Number.isInteger(saved.area)&&saved.area>0&&saved.area<=18?{area:saved.area,
      enexStack:Array.isArray(saved.enexStack)?saved.enexStack.slice(0,8).filter(validEnexIndex):[],
      enexLinks:Array.isArray(saved.enexLinks)?saved.enexLinks.slice(0,8).filter((pair:unknown)=>Array.isArray(pair)&&pair.length===2&&pair.every(validEnexIndex)):undefined}:{})};
@@ -424,7 +427,7 @@ export class Progression {
     const number=i+1,record=storage.getItem(checkpointKey(number)),data=readSave(record);
     const occupied=data?.reset!==true&&validCheckpointLocation(data?.savedLocation);
     const intro=occupied?readIntroCheckpoint(data.savedLocation.intro):undefined;
-    const mission=intro&&checkpointMissionTitle(intro);
+    const mission=intro?checkpointMissionTitle(intro):occupied&&data.savedLocation.campaign?.version===1?'Campaign':undefined;
     return {number,record,occupied,mission};
    });
   }catch{return undefined;}

@@ -69,26 +69,9 @@ test('a gang party stands, faces members, gestures, then walks before regrouping
   // No walk at the start (.5), then no ambient draws (.9) until the probe asks for them.
   let ambient=.9;crowd.hangoutRandom=()=>ambient;
   try{
-   // This task requires three members; stage one actual party allocation independently of ambient spawn draws.
-   const party=()=>crowd.people.find((p:any)=>p.hangout&&(p.party?.members?.length??0)>=3);
-   const catalog=await crowd.catalogLoad;
-   if(!catalog)throw new Error('Gang catalog did not load');
-   const focus=sim.worldFocus;
-   await catalog.loadAround(focus.x,focus.z);
-   const node=[...catalog.areas.values()].flatMap((a:any)=>a.nodes).find((n:any)=>{
-    const distance=Math.hypot(n.position[0]-focus.x,-n.position[1]-focus.z);
-    return distance>=19&&distance<=21&&crowd.allowed(n);
-   }) as any;
-   if(!node)throw new Error('No pedestrian path node for the gang fixture');
-   const model=catalog.gangs[1][0];
-   crowd.gangRoster={resident:()=>[model],choose:()=>model};
-   crowd.initialPopulationPass=false;
-   const originalRandom=Math.random;
-   try{
-    Math.random=()=>.8;
-    await crowd.spawnGangParty(1,3,{...node,position:[node.position[0],node.position[1],13.55]},focus);
-   }finally{Math.random=originalRandom;}
-   const leader=party();if(!leader)throw new Error('no party');
+   const fixture='/tests/fixtures/gang-party.ts';
+   const {spawnStandingParty}=await import(/* @vite-ignore */ fixture);
+   const {leader,model,catalog}=await spawnStandingParty(crowd,sim);
    const members=leader.party.members as any[];
    const tick=()=>{crowd.beforeStep(1/60,[]);sim.world.step();crowd.afterStep();for(const p of members)p.view.update(p.actor,1);};
    for(let i=0;i<5;i++)tick();

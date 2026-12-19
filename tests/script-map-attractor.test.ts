@@ -79,3 +79,10 @@ test('a newly seen pedestrian with a running attractor script cannot also start 
  expect(m.runtime.active).toHaveLength(1);
  expect(roll).not.toHaveBeenCalled();
 });
+
+test('script queries include pedestrians registered by the ambient attractor manager',()=>{
+ const {m,w,a,ha,hb}=setup();
+ Object.assign((m as any).world,{scriptPedRegisteredAtAttractor:(p:unknown)=>p===a});
+ expect(w.pedUsesMapAttractor!(ha)).toBe(true);
+ expect(w.pedUsesMapAttractor!(hb)).toBe(false);
+});

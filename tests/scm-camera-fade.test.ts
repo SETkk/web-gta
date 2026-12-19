@@ -96,3 +96,21 @@ test('the screen fade ducks the sound over its last three tenths and brings it b
  const quiet=new ScmCameraFade();quiet.fade(1000,0,0,true);expect(quiet.musicFading).toBe(false);
  quiet.faderScalingFactor=0;quiet.fade(1000,1,0,true);expect(quiet.musicFading).toBe(true);
 });
+
+test('a one-second fade starts ducking on frame 44 at 60 Hz',()=>{
+ const fade=new ScmCameraFade();
+ fade.fade(1000,0,0);
+ for(let i=0;i<43;i++)fade.process(1/60);
+ expect(fade.faderScalingFactor).toBe(1);
+ fade.process(1/60);
+ expect(fade.faderScalingFactor).toBe(Math.fround(11/12));
+});
+
+test('an ignored visual direction leaves the previous music fade running',()=>{
+ const fade=new ScmCameraFade();
+ fade.fade(500,0,0);
+ fade.process(.25);
+ fade.fade(0,2,250,true);
+ fade.process(.1);
+ expect(fade.faderScalingFactor).toBeCloseTo(.5,6);
+});

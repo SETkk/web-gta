@@ -134,3 +134,15 @@ test('FindNodeCoorsForScript for two nodes heads from the first to the second, b
  const north=findNodeCoorsForScriptBetween(node([0,0,5],0),node([0,10,5],0));
  expect(north).toMatchObject({x:0,y:0,z:5});expect(north.heading).toBeCloseTo(0,6);
 });
+
+test('the stuck radius compares float positions even when the host reuses its position',()=>{
+ const position={x:2000,y:0,z:0};
+ const {w}=world({vehiclePosition:()=>position}),check=new ScmStuckCarCheck();
+ check.add(5,position,0,2,100);
+ position.x=2001.99999;
+ check.process(101,w);
+ expect(check.isStuck(5)).toBe(false);
+ position.x=2003.9998;
+ check.process(202,w);
+ expect(check.isStuck(5)).toBe(true);
+});

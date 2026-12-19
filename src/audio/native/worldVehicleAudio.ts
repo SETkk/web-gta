@@ -79,13 +79,12 @@ export function worldBoatAudioInput(boat:WorldBoat,playerAlive:boolean):NativeVe
   health:boat.health,drowning:false,underwater:false,towing:false,horn:{counter:0,pattern:0},sirenOrAlarm:false,alarmState:0,
   boat:{engineSpeed:boat.engineSpeed,inWater:boat.inWater}};
 }
-/** A CTrain carriage for the vehicle audio entity: no one drives the port's trains, so every carriage runs its dummy
- * engine (the front one) and its track sound from the carriage's own state. */
+/** Only the occupied engine receives the driver pad. */
 export function worldTrainAudioInput(train:WorldTrain,playerAlive:boolean):NativeVehicleAudioInput{
  const c=train.carriage,body=train.body;let carriage=1;for(let p=c.prev;p;p=p.prev)carriage++;
  return {position:native(body.translation()),...axes(body.rotation()),moveSpeed:{x:c.moveSpeed[0],y:c.moveSpeed[1],z:c.moveSpeed[2]},
-  status:'physics',playerDriver:false,playerInVehicle:false,playerAlive,engineOn:true,gasPedal:c.gas,brakePedal:c.brake,handbrake:false,gear:0,
-  padAccelerate:0,padBrake:0,health:train.health,drowning:false,underwater:false,towing:false,horn:{counter:0,pattern:0},sirenOrAlarm:false,alarmState:0,
+  status:train.occupied?'player':'physics',playerDriver:train.occupied,playerInVehicle:train.occupied,playerAlive,engineOn:true,gasPedal:c.gas,brakePedal:c.brake,handbrake:false,gear:0,
+  padAccelerate:train.occupied?c.padAccelerate:0,padBrake:train.occupied?c.padBrake:0,health:train.health,drowning:false,underwater:false,towing:false,horn:{counter:0,pattern:0},sirenOrAlarm:false,alarmState:0,
   train:{speed:c.speed,clockwise:c.clockwise,front:c.isFront,notOnARailRoad:c.notOnARailRoad,carriage}};
 }
 /** CHeli/CPlane state with independent rotor, propeller and engine fields. */

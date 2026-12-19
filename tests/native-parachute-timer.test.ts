@@ -9,3 +9,12 @@ test('StreamParachuteWeapon arms the parachute over 50 units up, checks every 5 
  t.step(20,{heightOverGround:10});expect(t.timer).toBe(0);
  t.step(20,{heightOverGround:80});t.step(20);expect(t.timer).toBe(5000);
 });
+
+test('the last fractional millisecond delays the low-altitude recheck',()=>{
+ const timer=new NativeParachuteTimer();
+ timer.timer=13;
+ timer.step(13,{heightOverGround:10});
+ expect(timer.timer).toBe(1);
+ timer.step(20,{heightOverGround:10});
+ expect(timer.wantsParachute).toBe(false);
+});

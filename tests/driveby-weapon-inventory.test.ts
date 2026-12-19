@@ -32,3 +32,13 @@ test('script ammo and weapon replacement cannot reuse stale vehicle ammo',()=>{
 test('release refills the standard drive-by clip even when skill supports a larger handheld clip',()=>{
  const i=inventory();i.practice.set(28,1000);i.setTotalAmmo(28,100);expect(i.ammo.get(28)?.clip).toBe(100);i.tick(1/60,100);i.prepareDriveBy(100,false);expect(i.ammo.get(28)).toEqual({clip:50,reserve:50});
 });
+
+test('replacing a bike weapon releases its firing state and slot cooldown',()=>{
+ const inv=inventory();
+ inv.tick(1/60,100);
+ expect(inv.fireFromCar()).toBe(true);
+ inv.give(29,10);
+ inv.give(28,10);
+ expect(inv.driveByActive).toBe(false);
+ expect(inv.cooldown).toBe(0);
+});

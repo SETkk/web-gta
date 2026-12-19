@@ -146,3 +146,11 @@ test('iOS lightning uses a 16-bit start roll, a strict flash interval and a one-
  step(deadline+1,16,[],true);expect(w.thunder).toEqual({duration:3});
  step(deadline+2,17,[],true);expect(w.thunder).toBeUndefined();
 });
+
+test('camera coordinates round to float before strict regional boundaries',()=>{
+ const w=new NativeWeather();
+ w.updateRegion(1000.00001,1500);
+ expect(w.region).toBe(WEATHER_REGION.default);
+ w.updateRegion(1000.0001,1500);
+ expect(w.region).toBe(WEATHER_REGION.lv);
+});

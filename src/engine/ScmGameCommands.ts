@@ -16,7 +16,7 @@ import {BUTTON,CONTROLLER_JOYPAD} from './ScmPads';
 import {MENU_TYPE_DEFAULT,MENU_TYPE_GRID} from './ScmMenus';
 import {missionAudioSlot} from './ScmMissionAudio';
 import {switchArea} from './ScmNodeSwitches';
-import {ScmCamera} from './ScmCamera';
+import {MODE_CAM_ON_A_STRING,ScmCamera} from './ScmCamera';
 import {fixAngleDegrees} from './ScmObjects';
 import type {ScmScriptedTask,ScmThread,ScmWorldCommands} from './ScmThread';
 import {MissingWorldAdapter,ScmEntityPending,UnsupportedScmCommand} from './scmErrors';
@@ -1274,7 +1274,10 @@ const handlers:Record<string,ScmCommandHandler>={
  DRAW_SUBTITLES_BEFORE_FADE:(t,p,i)=>{game(t,i).drawSubtitlesBeforeFade=bool(t,p[0]);},
  /* --- The camera. The zoom the script sets reaches the follow-ped camera or the car one by which mode is
   * active, and neither in any other mode. The tweak's reset is not all zeroes: the two scales go back to one. */
- SET_CAMERA_ZOOM:(t,p,i)=>{game(t,i).camera.setCameraZoom(t.readInt(p[0]),world(t,i,'activeCameraMode')());},
+ SET_CAMERA_ZOOM:(t,p,i)=>{
+  const mode=world(t,i,'activeCameraMode')();
+  game(t,i).camera.setCameraZoom(t.readInt(p[0]),mode,mode===MODE_CAM_ON_A_STRING?t.host?.world?.simpleCameraVehicleAppearance?.():undefined);
+ },
  CAMERA_PERSIST_FOV:(t,p,i)=>{game(t,i).camera.blockZoom=bool(t,p[0]);},
  GET_CAMERA_FOV:(t,p,i)=>{t.writeFloat(p[0],world(t,i,'activeCameraFov')());},
  ALLOW_FIXED_CAMERA_COLLISION:(t,p,i)=>{game(t,i).camera.allowFixedCameraCollision=bool(t,p[0]);},
@@ -1296,7 +1299,8 @@ const handlers:Record<string,ScmCommandHandler>={
  },
  GET_DEBUG_CAMERA_POINT_AT:(t,p,i)=>{
   const source=world(t,i,'debugCameraSource')(),front=world(t,i,'debugCameraFront')();
-  t.writeFloat(p[0],source.x+front.x);t.writeFloat(p[1],source.y+front.y);t.writeFloat(p[2],source.z+front.z);
+  const f=Math.fround;
+  t.writeFloat(p[0],f(source.x)+f(front.x));t.writeFloat(p[1],f(source.y)+f(front.y));t.writeFloat(p[2],f(source.z)+f(front.z));
  },
  /* --- The ped commands the reference leaves unregistered but documents operand by operand, each named type by
   * type in its own block. What the documentation says is all this source says, so each goes straight to a host
@@ -2598,8 +2602,7 @@ const handlers:Record<string,ScmCommandHandler>={
  GET_CAR_DOOR_LOCK_STATUS:(t,p,i)=>{t.writeInt(p[1],world(t,i,'vehicleDoorLockStatus')(t.readInt(p[0])));},
  // CLEAR_WANTED_LEVEL_IN_GARAGE (0x1002057bc): CWanted::ClearWantedLevelAndGoOnParole on the player's.
  CLEAR_WANTED_LEVEL_IN_GARAGE:(t,_p,i)=>{world(t,i,'clearWantedLevelInGarage')();},
- // MANAGE_ALL_POPULATION (0x100206548: CPopulation::ManageAllPopulation, the objects' and dummies' upkeep): the port's
- // objects keep themselves, so a host may answer it or not.
+ // MANAGE_ALL_POPULATION (0x100206548) runs CPopulation::ManageAllPopulation at the current world focus.
  MANAGE_ALL_POPULATION:t=>{t.host?.world?.manageAllPopulation?.();},
  // SET_RADIO_TO_PLAYERS_FAVOURITE_STATION (0x1002067a8): RetuneRadio to CStats::FindMostFavoriteRadioStation.
  SET_RADIO_TO_PLAYERS_FAVOURITE_STATION:(t,_p,i)=>{world(t,i,'setRadioToPlayersFavouriteStation')();},
@@ -2707,7 +2710,7 @@ const handlers:Record<string,ScmCommandHandler>={
  // iOS 0x1001f8d48: the vehicle, the ped and the object, as GRAB_ENTITY_ON_ROPE_FOR_OBJECT gives them.
  GRAB_ENTITY_ON_WINCH:(t,p,i)=>{const result=world(t,i,'grabEntityOnWinch')(t.readInt(p[0]));t.writeInt(p[1],result.vehicle);t.writeInt(p[2],result.char);t.writeInt(p[3],result.object);},
  KILL_FX_SYSTEM_NOW:(t,p,i)=>{world(t,i,'killFxSystemNow')(t.readInt(p[0]));},
- SET_PLAYER_MOOD:(t,p,i)=>{world(t,i,'setPlayerMood')(t.readInt(p[0]),t.readInt(p[1]),t.readInt(p[2]));},
+ SET_PLAYER_MOOD:(t,p,i,nowMs)=>{game(t,i).setCJMood(t.readInt(p[1]),t.readInt(p[2]),nowMs);},
  SET_INFRARED_VISION:(t,p,i)=>{world(t,i,'setInfraredVision')(bool(t,p[0]));},
  // CCredits::Stop, Start and AreFinished (!bCreditsGoing, which the roll's last line clears): ScmCredits.
  STOP_CREDITS:(t,_p,i)=>{game(t,i).credits.stop();},
@@ -3115,16 +3118,24 @@ const handlers:Record<string,ScmCommandHandler>={
  DOES_SCRIPT_FIRE_EXIST:(t,p,i)=>{t.updateCompareFlag(game(t,i).fires.exists(t.readInt(p[0])),negated(i));},
  REMOVE_SCRIPT_FIRE:(t,p,i)=>{game(t,i).fires.removeScriptFire(t.readInt(p[0]));},
  REMOVE_ALL_SCRIPT_FIRES:(t,_p,i)=>{game(t,i).fires.removeAllScriptFires();},
- CLEAR_ALL_SCRIPT_FIRE_FLAGS:(t,_p,i)=>{game(t,i).fires.clearAllScriptFireFlags();},
+ CLEAR_ALL_SCRIPT_FIRE_FLAGS:(t,_p,i)=>{game(t,i).fires.clearAllScriptFireFlags(t.host?.world?.worldFires,t.host?.world?.getPlayerChar?.(0));},
  SET_MAX_FIRE_GENERATIONS:(t,p,i)=>{game(t,i).fires.maxGenerations=t.readInt(p[0]);},
  GET_SCRIPT_FIRE_COORDS:(t,p,i)=>{
-  const position=game(t,i).fires.coords(t.readInt(p[0]));
+  const position=game(t,i).fires.coords(t.readInt(p[0]));if(!position)return;
   t.writeFloat(p[1],position.x);t.writeFloat(p[2],position.y);t.writeFloat(p[3],position.z);
  },
  // CFireManager::ExtinguishPoint walks the whole fire pool: the world's fires go out as well as the script's.
  EXTINGUISH_FIRE_AT_POINT:(t,p,i)=>{const point=vec(t,p,0),radius=t.readFloat(p[3]);game(t,i).fires.extinguishPoint(point,radius);t.host?.world?.extinguishFiresAtPoint?.(point,radius);},
- GET_NUMBER_OF_FIRES_IN_RANGE:(t,p,i)=>{const v=vec(t,p,0);t.writeInt(p[4],game(t,i).fires.numFiresInRange({x:v.x,y:v.y},t.readFloat(p[3])));},
- GET_NUMBER_OF_FIRES_IN_AREA:(t,p,i)=>{t.writeInt(p[6],game(t,i).fires.numFiresInArea(vec(t,p,0),vec(t,p,3)));},
+ GET_NUMBER_OF_FIRES_IN_RANGE:(t,p,i)=>{
+  const point=vec(t,p,0),radius=t.readFloat(p[3]);
+  const live=t.host?.world?.worldFires?.numFiresInRange(point,radius)??0;
+  t.writeInt(p[4],game(t,i).fires.numFiresInRange(point,radius)+live);
+ },
+ GET_NUMBER_OF_FIRES_IN_AREA:(t,p,i)=>{
+  const min=vec(t,p,0),max=vec(t,p,3);
+  const live=t.host?.world?.worldFires?.numFiresInArea(min,max)??0;
+  t.writeInt(p[6],game(t,i).fires.numFiresInArea(min,max)+live);
+ },
  // --- Small engine statics (GameCommands.cpp and ScriptCommands.cpp are reversed; each command sets or reads
  // exactly one of them).
  PLAYER_MADE_PROGRESS:(t,p,i)=>{game(t,i).stats.increment(STAT_PROGRESS_MADE,t.readInt(p[0]));},
@@ -3321,6 +3332,7 @@ const handlers:Record<string,ScmCommandHandler>={
  // AUTHORED map-effect task integration: native selection/registration, existing movement and script-brain runners.
  TASK_USE_CLOSEST_MAP_ATTRACTOR:(t,p,i)=>{const at=vec(t,p,3);t.updateCompareFlag(world(t,i,'useClosestMapAttractor')(t.readInt(p[0]),t.readFloat(p[1]),model(t,i,p[2]),at.x,at.y,at.z,t.text(p[6])),negated(i));},
  GET_USER_OF_CLOSEST_MAP_ATTRACTOR:(t,p,i)=>{const at=vec(t,p,0);t.writeInt(p[6],world(t,i,'closestMapAttractorUser')(at.x,at.y,at.z,t.readFloat(p[3]),model(t,i,p[4]),t.text(p[5])));},
+ // CharacterCommands.cpp checks registration during approach as well as after arrival.
  IS_CHAR_USING_MAP_ATTRACTOR:(t,p,i)=>{t.updateCompareFlag(world(t,i,'pedUsesMapAttractor')(t.readInt(p[0])),negated(i));},
  // AUTHORED: procedural interior population has no brainless random ped to hand a script yet.
  GET_RANDOM_CHAR_IN_SPHERE_NO_BRAIN:(t,p)=>{t.writeInt(p[4],-1);},

@@ -11,7 +11,7 @@ function fixture(driver=ped(),own=vehicle()){
   ped:p=>p.removed?undefined:p,
   vehicle:v=>v.removed?undefined:v,
  });
- return {peds,vehicles,blocked:()=>scan.blocked(driver,own,goal),
+ return {scan,peds,vehicles,blocked:()=>scan.blocked(driver,own,goal),
   tick:(player=false,seated=true)=>scan.tick(driver,{alive:true,seated,player,missionCreated:!player,range:15})};
 }
 
@@ -58,4 +58,17 @@ test('a seated player keeps the on-foot vehicle list but keeps scanning for peds
  dead.removed=true;
  for(let i=0;i<17;i++)f.tick(true,false);
  expect(f.blocked()).toBe(true);
+});
+
+test('seated observers retain scan order and resolve deaths, duck state and removal between scans',()=>{
+ const f=fixture(),near=ped(point(1)),far=ped(point(4));
+ f.peds.push(far,near);f.tick();
+ const dead=()=>f.scan.deadCandidates(p=>({alive:!p.dead,ducking:p===near}));
+ expect(dead()).toEqual([]);
+ near.dead=far.dead=true;far.position.x=.5;
+ expect(dead()).toEqual([{position:near.position,ducking:true},{position:far.position,ducking:false}]);
+ near.removed=true;
+ expect(dead()).toHaveLength(1);
+ for(let i=0;i<17;i++)f.tick();
+ expect(dead()).toEqual([]);
 });

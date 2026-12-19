@@ -64,3 +64,13 @@ test('stopping from a run blends the idle in at 4 and fades walk and run out',()
  expect(state.travel-before).toBeGreaterThan(.5);expect(state.travel-before).toBeLessThan(.7);
  drive(anims,30,0,false,state);expect(anims.assocs.has('run')).toBe(false);expect(blend(anims,'idle')).toBe(1);expect(anims.moveState).toBe('still');
 });
+
+test('an association fading at two per second is removed on frame 30',()=>{
+ const anims=new NativeMoveAnims(CLIPS);
+ const idle=anims.assocs.get('idle')!;
+ idle.delta=-2;idle.autoRemove=true;
+ for(let i=0;i<29;i++)anims.update(1/60);
+ expect(anims.assocs.has('idle')).toBe(true);
+ anims.update(1/60);
+ expect(anims.assocs.has('idle')).toBe(false);
+});

@@ -138,3 +138,18 @@ test('a retry with the same name and slot does not own the previous cutscene',()
  expect(runtime.hasNamedThread('PSAVE1',true)).toBe(false);
  expect(runtime.hasNamedThread('INTRO',true)).toBe(true);
 });
+
+test('script, sleeping thread, HUD and roof timers use the same whole frame milliseconds',()=>{
+ const bytes=new Uint8Array(512),globals=new DataView(bytes.buffer);
+ const runtime=new ScmRuntime(bytes,{fade(){},vehicleExists:()=>true,vehicleIsUpsideDownForCheck:()=>true});
+ const {thread}=runtime.start(0);
+ thread.wakeTime=100;
+ const {onscreenTimer,upsideDownCars}=runtime.game;
+ upsideDownCars.add(5);
+ onscreenTimer.addClock(4,undefined,0);
+ // A 13 ms frame becomes 12.999999 ms through CTimer's float timestep.
+ runtime.process(13,13);
+ onscreenTimer.process(globals,13,false,()=>{});
+ expect([runtime.missionLocals.getInt32(128,true),thread.locals.getInt32(132,true),
+  globals.getInt32(4,true),upsideDownCars.cars[0].time]).toEqual([12,12,12,12]);
+});

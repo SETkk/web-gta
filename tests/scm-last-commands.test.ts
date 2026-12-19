@@ -238,3 +238,67 @@ describe('the four commands the reference documents but does not register',()=>{
   expect(asked).toEqual([[PED,3],[PED,4]]);
  });
 });
+
+describe('CJ speech mood',()=>{
+ test('SET_PLAYER_MOOD overrides wanted speech through the deadline and rejects derived voices',()=>{
+  const game=new ScmGameState();
+  game.wanted.level=4;
+  const set=(mood:number)=>run({},game,instruction(scmOpcode('SET_PLAYER_MOOD'),[int(0),int(mood),int(50)]));
+  set(1);
+  expect(game.currentCJMood(50)).toBe(1);
+  expect(game.currentCJMood(50,true)).toBe(0);
+  expect(game.currentCJMood(51)).toBe(7);
+  expect(game.currentCJMood(51,true,false)).toBe(5);
+  set(4);
+  expect(game.currentCJMood(0,true)).toBe(6);
+  game.setCJMood(9,20,0xfffffff0);
+  expect(game.currentCJMood(0xfffffff1)).toBe(7);
+  expect(game.currentCJMood(4)).toBe(9);
+ });
+ test('wanted speech takes priority over the three minute victory window and clock rollback',()=>{
+  const game=new ScmGameState();
+  game.registerMissionPassed(100);
+  game.wanted.level=2;
+  expect(game.currentCJMood(50)).toBe(1);
+  expect(game.lastMissionPassedTime).toBe(100);
+  game.wanted.level=0;
+  expect(game.currentCJMood(50)).toBe(5);
+  expect(game.lastMissionPassedTime).toBe(50);
+  expect(game.currentCJMood(180049,true)).toBe(8);
+  expect(game.currentCJMood(180050)).toBe(5);
+ });
+ test('gang, fat and well-dressed voices resolve in priority order',()=>{
+  const game=new ScmGameState();
+  game.stats.set(21,600);game.stats.set(23,399);
+  game.stats.set(66,650);game.stats.set(14,10000);
+  expect(game.currentCJMood(0,true)).toBe(4);
+  expect(game.currentCJMood(0)).toBe(3);
+  game.stats.set(23,400);
+  expect(game.currentCJMood(0)).toBe(2);
+  game.stats.set(14,9999);
+  expect(game.currentCJMood(0)).toBe(5);
+ });
+});
+
+test('script zoom converts signed short modes and delegates physics vehicles to follow-ped zoom',()=>{
+ const game=new ScmGameState(),camera=game.camera;
+ for(const [mode,zoom] of [[0,.25],[1,1.5],[65538,2.9],[-1,.25]]){
+  run({activeCameraMode:()=>MODE_CAM_ON_A_STRING},game,instruction(scmOpcode('SET_CAMERA_ZOOM'),[int(mode)]));
+  expect(camera).toMatchObject({useScriptZoomValuePed:true,pedZoomValueScript:Math.fround(zoom),useScriptZoomValueCar:false});
+ }
+ camera.restore({inVehicle:false,enteringCar:false,exitingCar:false});
+ expect(camera.useScriptZoomValuePed).toBe(false);
+ for(const [mode,values] of [[-1,-.2,-3.2,-2.41,.05],[1,1.4,.65,6.49,1.9],[6,6,15.9,15,15.9]].entries()){
+  for(const [index,zoom] of values.entries()){
+   run({activeCameraMode:()=>MODE_CAM_ON_A_STRING,simpleCameraVehicleAppearance:()=>index+1},game,
+    instruction(scmOpcode('SET_CAMERA_ZOOM'),[int(mode)]));
+   expect(camera).toMatchObject({useScriptZoomValuePed:false,carZoomValueScript:Math.fround(zoom),useScriptZoomValueCar:true});
+  }
+ }
+});
+
+test('debug point adds float32 camera components before writing SCM floats',()=>{
+ const world={debugCameraSource:()=>({x:16777217,y:2,z:3}),debugCameraFront:()=>({x:-16777216,y:0,z:-1})};
+ const at=run(world,undefined,instruction(scmOpcode('GET_DEBUG_CAMERA_POINT_AT'),[gvar(40),gvar(44),gvar(48)]));
+ expect(at.readFloat(40)).toBe(0);
+});

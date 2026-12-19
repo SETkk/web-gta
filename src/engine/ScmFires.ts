@@ -1,4 +1,7 @@
+import {inFireArea,inFireRange,type FireQueries,type ScriptFireRecord} from '../combat/fireQueries';
+import {scriptThingHandle} from './scriptThingHandle';
 import {requireAsset} from '../assets/binary';
+export {scriptThingHandle};
 /* CFireManager and the script half of CFire, pinned gta-reversed ead3051 (`FireManager.cpp` and `Fire.cpp`,
  * both reversed): the fires a script starts and asks after. The spreading, burning down and particle work of
  * `CFire::ProcessFire` belongs to a host that draws them; this is the pool, the slots and what the script can
@@ -20,14 +23,14 @@ export interface ScmFire {
  /** The same for a script fire on a vehicle (START_CAR_FIRE): the vehicle's script handle. */
  vehicle?:number;
 }
+export function scriptFireRecord(fire:ScmFire,index:number,player?:number):ScriptFireRecord{
+ return {key:fire.referenceIndex<<16|index,position:{...fire.position},
+  strength:fire.strength,generations:fire.generationsAllowed,
+  ...player!==undefined&&fire.ped===player?{player:true}:{}};
+}
 function initialised():ScmFire{
  return {active:false,createdByScript:false,makesNoise:true,beingExtinguished:false,firstGeneration:true,
   position:{x:0,y:0,z:0},referenceIndex:1,timeToBurn:0,strength:1,generationsAllowed:FIRE_DEFAULT_GENERATIONS,removalDistance:FIRE_REMOVAL_DISTANCE};
-}
-/** CTheScripts::GetNewUniqueScriptThingIndex: the counter moves on, then the handle carries it above the slot. */
-export function scriptThingHandle(index:number,referenceIndex:number){
- const next=referenceIndex===-1||referenceIndex===-2?1:referenceIndex+1;
- return {handle:(next<<16|index)|0,referenceIndex:next};
 }
 export class ScmFires {
  readonly fires:ScmFire[]=Array.from({length:MAX_NUM_FIRES},()=>initialised());
@@ -35,10 +38,14 @@ export class ScmFires {
  maxGenerations=MAX_FIRE_GENERATIONS;
  /** The slot a handle names: its low half. */
  static indexOf(handle:number){return handle&0xffff;}
+ /** The high word distinguishes a replacement from the previous occupant. */
  private slot(handle:number){
-  const index=ScmFires.indexOf(handle);
-  requireAsset(Number.isInteger(index)&&index>=0&&index<MAX_NUM_FIRES,'Fire handle out of range.');
-  return this.fires[index];
+  const fire=this.fires[ScmFires.indexOf(handle)];
+  return fire?.referenceIndex===handle>>>16?fire:undefined;
+ }
+ putOutHandle(handle:number){
+  const fire=this.slot(handle);
+  if(fire?.createdByScript)this.extinguish(fire);
  }
  get active(){return this.fires.filter(f=>f.active).length;}
  /** CFireManager::GetNumOfNonScriptFires. */
@@ -60,7 +67,7 @@ export class ScmFires {
  /** CFire::Extinguish (0x53A0C0 region): the fire goes out and its burn clock clears. */
  private extinguish(fire:ScmFire){
   if(!fire.active)return;
-  fire.timeToBurn=0;fire.active=false;fire.beingExtinguished=false;fire.firstGeneration=true;fire.ped=undefined;
+  fire.timeToBurn=0;fire.active=false;fire.beingExtinguished=false;fire.firstGeneration=true;fire.ped=undefined;fire.vehicle=undefined;
  }
  /** CFireManager::StartScriptFire (0x53A270) with CFire::Start (0x53A150): the script's fire takes a free slot,
   * its strength is the size the command asks for, and its generations are capped by the manager's own limit.
@@ -68,35 +75,49 @@ export class ScmFires {
  startScriptFire(position:{x:number;y:number;z:number},strength:number,generations:number,ped?:number,vehicle?:number){
   requireAsset([position.x,position.y,position.z].every(Number.isFinite),'Invalid fire position.');
   requireAsset(Number.isFinite(strength),'Invalid fire strength.');
-  // A ped already burning has that fire put out and let go of first.
-  if(ped!==undefined)for(const burning of this.fires)if(burning.active&&burning.ped===ped){burning.createdByScript=false;this.extinguish(burning);}
+  // StartScriptFire releases the target's previous fire before choosing a slot.
+  if(ped!==undefined||vehicle!==undefined)for(const burning of this.fires){
+   if(!burning.active)continue;
+   if(ped!==undefined?burning.ped!==ped:burning.vehicle!==vehicle)continue;
+   burning.createdByScript=false;this.extinguish(burning);
+  }
   const fire=this.nextFree(true);
   if(!fire)return -1;
   fire.active=true;fire.createdByScript=true;fire.makesNoise=true;fire.beingExtinguished=false;fire.firstGeneration=true;
-  fire.generationsAllowed=Math.min(this.maxGenerations,generations)&255;
+  fire.generationsAllowed=Math.min(this.maxGenerations&255,generations&255);
   fire.strength=strength;fire.position={...position};fire.ped=ped;fire.vehicle=vehicle;
   const {handle,referenceIndex}=scriptThingHandle(this.fires.indexOf(fire),fire.referenceIndex);
   fire.referenceIndex=referenceIndex;
   return handle;
  }
  /** CFireManager::IsScriptFireExtinguished (0x5396E0). */
- isExtinguished(handle:number){return !this.slot(handle).active;}
+ isExtinguished(handle:number){return !this.slot(handle)?.active;}
  /** DOES_SCRIPT_FIRE_EXIST: the slot the handle names is still the script's and still burning. */
- exists(handle:number){const fire=this.slot(handle);return fire.active&&fire.createdByScript;}
+ exists(handle:number){const fire=this.slot(handle);return !!fire?.active&&fire.createdByScript;}
  /** CFireManager::RemoveScriptFire (0x539700): only a fire the script owns. */
  removeScriptFire(handle:number){
   const fire=this.slot(handle);
-  if(!fire.createdByScript)return;
+  if(!fire?.createdByScript)return;
   fire.createdByScript=false;this.extinguish(fire);
  }
  /** CFireManager::RemoveAllScriptFires (0x539720). */
  removeAllScriptFires(){for(const fire of this.fires)if(fire.createdByScript){fire.createdByScript=false;this.extinguish(fire);}}
  /** CFireManager::ClearAllScriptFireFlags (0x5397A0): the fires keep burning, the script just lets go of them. */
- clearAllScriptFireFlags(){for(const fire of this.fires)fire.createdByScript=false;}
+ clearAllScriptFireFlags(world?:FireQueries,player?:number){
+  if(world?.releaseScriptFires){
+   const records:ScriptFireRecord[]=[];
+   this.fires.forEach((fire,index)=>{
+    if(fire.active&&fire.createdByScript)records.push(scriptFireRecord(fire,index,player));
+   });
+   world.releaseScriptFires(records);
+   // The live pool owns the released fires and counts them from now on.
+   this.removeAllScriptFires();
+  }else for(const fire of this.fires)fire.createdByScript=false;
+ }
  /** CFireManager::SetScriptFireAudio (0x5397B0). */
- setAudio(handle:number,makesNoise:boolean){this.slot(handle).makesNoise=makesNoise;}
+ setAudio(handle:number,makesNoise:boolean){const fire=this.slot(handle);if(fire?.createdByScript)fire.makesNoise=makesNoise;}
  /** CFireManager::GetScriptFireCoords (0x5397E0). */
- coords(handle:number){return {...this.slot(handle).position};}
+ coords(handle:number){const fire=this.slot(handle);return fire?.createdByScript?{...fire.position}:undefined;}
  /** CFireManager::ExtinguishPoint (0x539450): every fire within the radius, in three dimensions. */
  extinguishPoint(point:{x:number;y:number;z:number},radius:number){
   for(const fire of this.fires){
@@ -108,11 +129,10 @@ export class ScmFires {
  }
  /** CFireManager::GetNumFiresInRange (0x5397F0): the script's own fires do not count, and the range is flat. */
  numFiresInRange(point:{x:number;y:number},radius:number){
-  return this.fires.filter(f=>f.active&&!f.createdByScript&&Math.hypot(f.position.x-point.x,f.position.y-point.y)<=radius).length;
+  return this.fires.filter(f=>f.active&&!f.createdByScript&&inFireRange(f.position,point,radius)).length;
  }
  /** CFireManager::GetNumFiresInArea (0x539860): a box, and again only the fires the script does not own. */
  numFiresInArea(min:{x:number;y:number;z:number},max:{x:number;y:number;z:number}){
-  const within=(value:number,low:number,high:number)=>value>=Math.min(low,high)&&value<=Math.max(low,high);
-  return this.fires.filter(f=>f.active&&!f.createdByScript&&within(f.position.x,min.x,max.x)&&within(f.position.y,min.y,max.y)&&within(f.position.z,min.z,max.z)).length;
+  return this.fires.filter(f=>f.active&&!f.createdByScript&&inFireArea(f.position,min,max)).length;
  }
 }

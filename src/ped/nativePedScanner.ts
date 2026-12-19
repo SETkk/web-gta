@@ -1,3 +1,4 @@
+import {nativeDistanceSquared as pedScanDistanceSquared} from '../core/nativeDistance';
 export type PedScanPoint={x:number;y:number;z:number};
 export type PedScanState={position:PedScanPoint;dead:boolean};
 /** CTempColModels::ms_colModelPed1's bounding sphere radius. */
@@ -40,7 +41,7 @@ export class NativePedScanner<T> extends NativeEntityScanner<T> {
   });
  }
 }
-export function pedScanDistanceSquared(a:PedScanPoint,b:PedScanPoint){const f=Math.fround,x=f(f(b.x)-f(a.x)),y=f(f(b.y)-f(a.y)),z=f(f(b.z)-f(a.z));return f(f(f(x*x)+f(y*y))+f(z*z));}
+export {pedScanDistanceSquared};
 /** CanPedTargetPoint, pinned iOS 1003482fc: direction uses the target point, range is inclusive 3D 40. */
 export function pedCanTargetPoint(from:PedScanPoint,forward:PedScanPoint,to:PedScanPoint){
  const f=Math.fround,x=f(f(to.x)-f(from.x)),y=f(f(to.y)-f(from.y)),z=f(f(to.z)-f(from.z));

@@ -148,7 +148,7 @@ export class WeaponInventory {
    if(slot!==undefined)for(const other of [...this.owned]){
     if(other===id||other===0||this.slotOf(other)!==slot)continue;
     const held=this.ammo.get(other)!;if(slot>=3&&slot<=5)total+=held.clip+held.reserve;
-    this.owned.delete(other);this.ammo.set(other,{clip:0,reserve:0});this.stashedReloads.delete(other);
+    this.releaseWeapon(other);
     if(this.selected===other)this.selected=id;
    }
    this.owned.add(id);
@@ -181,11 +181,17 @@ export class WeaponInventory {
  }
  /** CWeapon::Reload: the clip fills from the total. */
  private finishReload(){const a=this.ammo.get(this.selected)!,n=Math.min(this.magazine()-a.clip,a.reserve);a.clip+=n;a.reserve-=n;this.duration=0;}
+ /** A replacement starts with a fresh CWeapon and no pending shot or reload. */
+ private releaseWeapon(id:number){
+  this.owned.delete(id);this.ammo.set(id,{clip:0,reserve:0});
+  this.stashedReloads.delete(id);this.cooldowns.delete(id);
+  if(this.driveByState?.id===id)this.driveByState=undefined;
+ }
  /** CPed::ClearWeapon (0x5E62B0): the weapon goes only if its slot holds it, and a held one leaves the ped unarmed. */
  clearWeapon(id:number){
   if(id===0||!this.owned.has(id))return false;
   if(this.selected===id)this.select(0);
-  this.owned.delete(id);this.ammo.set(id,{clip:0,reserve:0});this.stashedReloads.delete(id);return true;
+  this.releaseWeapon(id);return true;
  }
  /** CPed::SetAmmo (SET_CHAR_AMMO) on a weapon the player holds: the total becomes `total` (a clip's worth loaded, the
   * rest in reserve). Nothing for a weapon he does not have. */
@@ -202,7 +208,7 @@ export class WeaponInventory {
   a.reserve=Math.max(0,Math.min(99999-a.clip,a.reserve+Math.trunc(amount)));return true;
  }
  /** Busted/Wasted: CPed::ClearWeapons removes everything but plain fists. */
- strip(){for(const w of WEAPONS){if(w.id===0)continue;this.ammo.set(w.id,{clip:0,reserve:0});}this.owned.clear();this.owned.add(0);this.select(0);this.reloading=0;this.cooldowns.clear();this.stashedReloads.clear();}
+ strip(){this.driveByState=undefined;for(const w of WEAPONS){if(w.id===0)continue;this.ammo.set(w.id,{clip:0,reserve:0});}this.owned.clear();this.owned.add(0);this.select(0);this.reloading=0;this.cooldowns.clear();this.stashedReloads.clear();}
  /** Weapon cycling over the weapons held, in slot order (CPlayerPed::ProcessWeaponSwitch is unreversed; the slot
   * model is CPed's). */
  cycle(delta:number){

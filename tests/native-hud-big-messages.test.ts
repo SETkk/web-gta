@@ -61,8 +61,8 @@ describe('CHud::DrawOddJobMessage',()=>{
   while(h.oddJob2On===3)expect(run(h,1,frame,feed).whiteMiddleSmaller).toBe('R');
   expect(h.oddJob2OffTimer).toBe(5000);
   expect(run(h,1,frame,feed).whiteMiddleSmaller).toBeUndefined();
-  expect(run(h,140,frame,feed).whiteMiddleSmaller).toBeUndefined();
-  expect(run(h,10,frame,feed).whiteMiddleSmaller).toBe('R');
+  expect(run(h,148,frame,feed).whiteMiddleSmaller).toBeUndefined();
+  expect(run(h,1,frame,feed).whiteMiddleSmaller).toBe('R');
   // Another text resets the cycle while it is off.
   run(h,3,frame,feed);h.oddJob2OffTimer=3000;
   run(h,1,frame,{[STYLE_WHITE_MIDDLE_SMALLER]:'S'});expect(h.oddJob2On).toBe(1);expect(h.oddJob2OffTimer).toBe(0);

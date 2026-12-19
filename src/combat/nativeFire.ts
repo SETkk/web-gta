@@ -1,3 +1,4 @@
+import {inFireArea,inFireRange,type ScriptFireRecord} from './fireQueries';
 /* CFire and CFireManager, pinned gta-reversed 0076f9017b4aeef7433957ac2bd8b6988e9df166
  * (Fire.cpp, FireManager.cpp). A pool of 60 fires, each either at a world position or
  * attached to a ped, the player, a vehicle or an object. Fires set the player alight
@@ -76,12 +77,14 @@ export class NativeFireManager {
   * fire takes a slot the streamer will not reclaim, which is what the script flag is for. Script fires share the one
   * pool: water or an extinguisher puts them out like any other (CFire::ExtinguishWithWater), and the keys of those that
   * went out are returned so the script's own record goes out too (IS_SCRIPT_FIRE_EXTINGUISHED). */
- syncScriptFires(records:readonly {key:number;position:V3;strength:number;generations:number;player?:boolean}[]){
+ syncScriptFires(records:readonly ScriptFireRecord[]){
   const wanted=new Map(records.map(record=>[record.key,record])),out:number[]=[];
   // Drain old mappings before allocating; otherwise a new record can revive an extinguished slot.
   for(const [key,fire] of this.scripted){
-   if(wanted.has(key)){if(fire.active)continue;out.push(key);wanted.delete(key);}
-   fire.script=false;fire.extinguish();this.scripted.delete(key);this.scriptStrength.delete(key);
+   if(wanted.has(key)){if(fire.script&&fire.active)continue;out.push(key);wanted.delete(key);}
+   // ExtinguishPoint can already have released this slot to an ordinary fire.
+   if(fire.script){fire.script=false;fire.extinguish();}
+   this.scripted.delete(key);this.scriptStrength.delete(key);
   }
   for(const record of records){
    if(!wanted.has(record.key))continue;
@@ -91,9 +94,12 @@ export class NativeFireManager {
     // follows him.
     const target:FireTarget|undefined=record.player?{kind:'player',key:'player'}:undefined;
     if(target)this.fireOn(target.key)?.extinguish();
-    const free=this.fires.find(f=>!f.active);if(!free)continue;
+    // The script table has already resolved conflicts between script handles.
+    const free=this.free()??this.fires.find(f=>!f.script&&f.firstGeneration);
+    if(!free){out.push(record.key);continue;}
+    free.extinguish();
     Object.assign(free,{active:true,script:true,beingExtinguished:false,firstGeneration:true,target,
-     creator:undefined,removalDistance:60,timeToBurn:Number.POSITIVE_INFINITY});
+     creator:undefined,removalDistance:60,timeToBurn:0});
     free.fxSerial++;this.scripted.set(record.key,free);fire=free;
    }
    fire.position={...record.position};
@@ -106,6 +112,15 @@ export class NativeFireManager {
   }
   return out;
  }
+ /** ClearAllScriptFireFlags keeps the live flame and its remaining strength.
+  * Script ignition starts with a zero burn timer. ProcessFire now owns decay. */
+ releaseScriptFires(records:readonly ScriptFireRecord[]){
+  this.syncScriptFires(records);
+  for(const fire of this.scripted.values()){
+   fire.script=false;
+  }
+  this.scripted.clear();this.scriptStrength.clear();
+ }
  private readonly scripted=new Map<number,NativeFire>();
  private readonly scriptStrength=new Map<number,number>();
  /** CFireManager::StartFire on an entity (0x53A050). */
@@ -116,13 +131,22 @@ export class NativeFireManager {
   const fire=this.free();if(!fire)return undefined;
   Object.assign(fire,{active:true,script:false,beingExtinguished:false,firstGeneration:true,target,creator,generations:Math.min(MAX_FIRE_GENERATIONS,generations),strength:1,removalDistance:60,position:{...position}});
   // Integer GetRandomNumberInRange(0, 1000) is [0, 999].
-  const extra=Math.trunc(999*world.random());
+  const extra=target.kind==='player'?0:Math.trunc(999*world.random());
   fire.timeToBurn=world.nowMs+(target.kind==='player'?2333:target.kind==='vehicle'?extra+3000:extra+lifetimeMs);
   fire.fxSerial++;
   return fire;
  }
  /** CFireManager::GetNumFiresInRange: non-script fires within `radius` in 2D. */
- numFiresInRange(point:V3,radius:number){return this.fires.filter(f=>f.active&&!f.script&&Math.hypot(f.position.x-point.x,f.position.y-point.y)<=radius).length;}
+ numFiresInRange(point:Pick<V3,'x'|'y'>&{z?:number},radius:number){
+  let count=0;
+  for(const f of this.fires)if(f.active&&!f.script&&inFireRange(f.position,point,radius))count++;
+  return count;
+ }
+ numFiresInArea(min:V3,max:V3){
+  let count=0;
+  for(const f of this.fires)if(f.active&&!f.script&&inFireArea(f.position,min,max))count++;
+  return count;
+ }
  /** CFireManager::ExtinguishPoint. */
  extinguishPoint(point:V3,radius:number){for(const f of this.fires)if(f.active&&dist2(f.position,point)<=radius*radius){f.script=false;f.extinguish();}}
  /** iOS ExtinguishPointWithWater's script check (iosWaterExtinguishMultiplier); the host sets it. */
@@ -202,7 +226,7 @@ export class NativeFireManager {
   if(fire.strength<=1)fire.extinguish();
   else{fire.strength-=1;fire.timeToBurn=world.nowMs+7000;fire.fxSerial++;}
  }
- clear(){for(const f of this.fires){f.extinguish();f.script=false;}}
+ clear(){this.scripted.clear();this.scriptStrength.clear();for(const f of this.fires){f.extinguish();f.script=false;}}
 }
 const dist2=(a:V3,b:V3)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2;
 

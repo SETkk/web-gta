@@ -27,3 +27,11 @@ test('CPed::SetAmmo and GrantAmmo on the weapons the player holds',()=>{
  // A weapon he does not have, and fists, are left alone.
  expect(inventory.setTotalAmmo(31,100)).toBe(false);expect(inventory.grantAmmo(31,10)).toBe(false);expect(inventory.setTotalAmmo(0,5)).toBe(false);
 });
+
+test('a fresh weapon has no shot delay inherited from a removed one',()=>{
+ const inv=new WeaponInventory();
+ inv.strip();inv.give(22,10);
+ expect(inv.fire()).toBe(true);
+ inv.clearWeapon(22);inv.give(22,10);
+ expect(inv.fire()).toBe(true);
+});

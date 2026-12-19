@@ -1,5 +1,5 @@
 import {requireAsset} from '../assets/binary';
-import {scriptThingHandle} from './ScmFires';
+import {scriptThingHandle} from './scriptThingHandle';
 /* CTheScripts' script searchlights as the iOS executable has them (ScriptSearchLightArray at 0x10079d698, eight of
  * 0x98 bytes): AddScriptSearchLight (0x1001ecda4), the commands that point and move them, ProcessAllSearchLights
  * (0x1001ed44c), and the part of CHeli::SearchLightCone (0x100466ba8) that finds where the beam meets the ground,

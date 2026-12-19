@@ -76,7 +76,7 @@ export class ScmClock {
     }
    }
   }
-  this.seconds=Math.trunc(((nowMs-this.lastTick)>>>0)*60/this.msPerMinute)&0xffff;
+  this.seconds=Math.trunc((Math.imul(nowMs-this.lastTick,60)>>>0)/this.msPerMinute)&0xffff;
  }
  /** CClock::OffsetClockByADay (0x52D0B0): the day of the month and the weekday one on (or back), across the month and
   * year by the month table. */

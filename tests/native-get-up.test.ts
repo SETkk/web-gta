@@ -20,3 +20,8 @@ test('a stuck player loses the time step a frame; a stuck NPC nothing until the 
 test('the ped counts as fallen for the first three quarters of the get-up',()=>{
  expect(fallenDuringGetUp(0,1.37)).toBe(true);expect(fallenDuringGetUp(1.0,1.37)).toBe(true);expect(fallenDuringGetUp(1.03,1.37)).toBe(false);
 });
+
+test('get-up rounds the animation clock to float before the three-quarter comparison',()=>{
+ expect(fallenDuringGetUp(.75-1e-9,1)).toBe(false);
+ expect(fallenDuringGetUp(.75-1e-7,1)).toBe(true);
+});

@@ -40,3 +40,9 @@ describe('safehouse calendar',()=>{
   expect(clock.follow(18*60,4)).toBe(0);
  });
 });
+
+test('a long gap wraps the unsigned seconds numerator before division',()=>{
+ const clock=new ScmClock();
+ clock.update(80001000);
+ expect([clock.minutes,clock.seconds]).toEqual([1,46280]);
+});

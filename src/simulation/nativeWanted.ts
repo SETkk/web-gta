@@ -125,12 +125,15 @@ export class NativeWanted {
   const existing=this.crimes.find(c=>c&&c.type===type&&c.id===id);
   if(existing){if(existing.reported)return false;existing.reported=reported;return true;}
   const free=this.crimes.findIndex(c=>!c);if(free<0)return false;
-  this.crimes[free]={type,id,start:this.now,reported,dontCare,position:this.crimePosition?.()};return true;
+  const point=this.crimePosition?.();
+  this.crimes[free]={type,id,start:this.now,reported,dontCare,position:point&&{...point}};return true;
  }
  /** CWanted::ReportCrimeNow. */
  reportCrimeNow(type:number,dontCare:boolean,position=this.crimePosition?.()){
   if(CHEATS.isActive('neverWanted'))return false;
-  let mul=Math.max(this.multiplier,0);if(this.gangWarFighting())mul=0;if(dontCare)mul/=3;mul*=CRIME_CHAOS[type]??1;
+  let mul=this.gangWarFighting()?0:Math.max(Math.fround(this.multiplier),0);
+  if(dontCare)mul=Math.fround(mul/3);
+  mul=Math.fround(mul*(CRIME_CHAOS[type]??1));
   const before=this.level;
   if(type!==CRIME.none&&type!==CRIME.fireWeapon)this.chaos+=Math.trunc(mul);
   this.chaos=Math.max(this.chaos,this.chaosBeforeParole);

@@ -411,6 +411,7 @@ export interface ScmWorldCommands extends ScmCarCheckWorld {
  setCameraInFrontOfPed?(handle:number):void;
  /** The active camera's mode, its field of view, and the two angles the unfixed command sets. */
  activeCameraMode?():number;
+ simpleCameraVehicleAppearance?():number|undefined;
  activeCameraFov?():number;
  setActiveCameraAngles?(vertical:number,horizontal:number):void;
  /** CCam::DoCamBump. */
@@ -691,6 +692,7 @@ export interface ScmWorldCommands extends ScmCarCheckWorld {
  setGroupSeparationRange?(group:number,range:number):void;
  clearAreaOfPeds?(min:{x:number;y:number;z:number},max:{x:number;y:number;z:number}):void;
  /** CFireManager::ExtinguishPoint over the fires the world burns itself (peds, cars, spread), not only the script's. */
+ worldFires?:import('../combat/fireQueries').FireQueries;
  extinguishFiresAtPoint?(point:{x:number;y:number;z:number},radius:number):void;
  setGangWarsActive?(state:boolean):void;
  /** The searchlight aimed at a ped, and the line of sight the script tests. */
@@ -966,7 +968,6 @@ export interface ScmWorldCommands extends ScmCarCheckWorld {
  heliAttackPlayer?(handle:number,handle2:number,radius:number):void;
  grabEntityOnWinch?(handle:number):{char:number,vehicle:number,object:number};
  killFxSystemNow?(handle:number):void;
- setPlayerMood?(handle:number,mood:number,time:number):void;
  setInfraredVision?(state:boolean):void;
  winchCanPickObjectUp?(handle:number,state:boolean):void;
  setObjectRenderScorched?(handle:number,state:boolean):void;
@@ -1252,6 +1253,11 @@ export class ScmThread {
  registeredMissionPass?:string;
  readonly stack:number[]=[];
  private readonly stackInMain:boolean[]=[];
+ /** Non-external scripts always return to their own MAIN space. */
+ restoreMainStack(addresses:readonly number[]){
+  this.stack.length=this.stackInMain.length=0;
+  for(const address of addresses){this.stack.push(address);this.stackInMain.push(false);}
+ }
  private executingMain=false;
  readonly locals:DataView;
  private readonly globals:DataView;

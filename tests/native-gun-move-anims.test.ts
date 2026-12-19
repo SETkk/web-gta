@@ -52,3 +52,11 @@ test('gangsters and cops holding an arm-aimed gun blend GANG_GUNSTAND instead of
  const rifle=new NativeGunMoveAnims(CLIPS);rifle.start(false,true);
  expect(blend(rifle,'stand')).toBe(1);expect(blend(rifle,'gangStand')).toBe(0);
 });
+
+test('the gun stand shares the floating-point fade removal frame with walking',()=>{
+ const anims=new NativeGunMoveAnims(CLIPS);anims.start(false);
+ const stand=anims.assocs.get('stand')!;
+ stand.delta=-2;stand.autoRemove=true;
+ for(let i=0;i<30;i++)anims.update(1/60);
+ expect(anims.assocs.has('stand')).toBe(false);
+});

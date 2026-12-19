@@ -213,6 +213,16 @@ test('BURGJB finds a furnished kitchen, keeps stolen loot out on re-entry, and p
   {model:'cj_kitch2_m',area:8,fixture:true,stealable:false,view:true,solid:true},
   {model:'cj_microwave1',area:8,type:5,fixture:false,stealable:true,view:true,solid:true},
  ]);
+ const lounge=()=>page.evaluate(()=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),views=g.scriptObjectViews();
+  return m.runtime.game.objects.all.filter((o:any)=>['cj_tv_table1','med_tv_1','med_couch_1'].includes(o.model))
+   .map((o:any)=>({model:o.model,solid:!!views.bodyOf(o.handle)?.numColliders(),visible:!!views.groupFor(o.handle),stealable:!!o.stealable}));
+ });
+ await expect.poll(lounge,{timeout:12000}).toEqual([
+  {model:'cj_tv_table1',solid:true,visible:true,stealable:false},
+  {model:'med_tv_1',solid:true,visible:true,stealable:true},
+  {model:'med_couch_1',solid:true,visible:true,stealable:false},
+ ]);
  const [counter,appliance]=await furnishings(),loot=appliance.handle;
  const baseError=await page.evaluate(loot=>{
   const g=(window as any).__game,m=g.missionForProfiling(),{world,game}=m.runtime,o=game.objects.at(loot);
@@ -225,7 +235,7 @@ test('BURGJB finds a furnished kitchen, keeps stolen loot out on re-entry, and p
   g.placePlayer(x,floor,-y);
   world.setCharHeading(1,Math.atan2(x-o.position.x,o.position.y-y)*180/Math.PI);
   g.render().yaw=g.sim.player.heading+Math.PI;
-  const cabinet=game.objects.all.find((object:any)=>object.interiorFixture);
+  const cabinet=game.objects.all.find((object:any)=>object.interiorFixture&&object.model==='cj_kitch2_m');
   return o.position.z+g.scriptObjectViews().modelBounds(o.model).min.z-
    cabinet.position.z-g.scriptObjectViews().modelBounds(cabinet.model).max.z;
  },loot);

@@ -127,3 +127,12 @@ describe('the fire engine (CTaskComplexDriveFireTruck, FireTruckControl)',()=>{
   expect(aim.pitch).toBe(0);
  });
 });
+
+test('emergency dispatch keeps the earlier slot when float distances tie',()=>{
+ const manager=new NativeAccidentManager<AccidentPed>(),origin={x:2000,y:0,z:0};
+ const first=ped(2001.00001,0),second=ped(2001,0);
+ manager.report(first);manager.report(second);
+ expect(manager.nearestFree(origin,false)?.ped).toBe(first);
+ const fires=[first,second].map(p=>({active:true,script:false,beingExtinguished:false,position:p.position()}));
+ expect(findNearestFire(fires,origin)).toBe(fires[0]);
+});

@@ -527,3 +527,29 @@ test('SMOKE3 random-train switches gate a Unity Station stop without blocking de
    boardingClosedAfterMs:closed.now-arrived.stop,departedAfterMs:departed.now-arrived.stop}));
  expect(errors).toEqual([]);
 });
+
+test('a script can seat the player in a stopped engine, drive and leave it',async({page})=>{
+ test.setTimeout(120000);
+ const errors:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:90000});
+ await endStoryMission(page);
+ await page.evaluate(async()=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),w=m.runtime.world;
+  const h=w.createMissionTrain(10,2278.18,-1144.88,27.51,true);
+  await m.vehicles.whenSettled(h);
+  w.setTrainSpeed(h,0);w.setTrainCruiseSpeed(h,0);
+  w.warpPedIntoCar(1,h);
+ });
+ const riding=()=>page.evaluate(()=>!!(window as any).__game.fleet().occupiedTrain);
+ expect(await riding()).toBe(true);
+ await page.keyboard.down('KeyW');
+ await page.waitForFunction(()=>Math.abs((window as any).__game.fleet().occupiedTrain?.carriage.speed)>.003,undefined,{timeout:30000});
+ await page.keyboard.up('KeyW');
+ await page.evaluate(()=>{(window as any).__game.fleet().occupiedTrain.carriage.speed=0;});
+ await page.keyboard.press('KeyF');
+ await expect.poll(riding).toBe(false);
+ expect(await page.evaluate(()=>(window as any).__game.state().subsystemFaults)).toEqual([]);
+ expect(errors).toEqual([]);
+});

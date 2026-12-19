@@ -68,7 +68,7 @@ export interface ScmStatsPlayer {
  info:{readonly maxHealth:number};
  hunger:{hoursDidntEat:number};
 }
-const STAT_FAT=21,STAT_ENERGY=165,STAT_LUNG_CAPACITY=225;
+const STAT_FASHION_BUDGET=14,STAT_FAT=21,STAT_ENERGY=165,STAT_LUNG_CAPACITY=225;
 export const STAT_MONEY_SPENT_ON_PROPERTY=15;
 /** STAT_COST_OF_PROPERTY_DAMAGED: the dollars of property the player wrecked. */
 export const STAT_COST_OF_PROPERTY_DAMAGED=125;
@@ -304,12 +304,47 @@ export class ScmGameState {
  /** CTheScripts::LastMissionPassedTime: when a mission or an odd job was last passed, -1 until one has been. CJ's
   * mood (CAEPedSpeechAudioEntity::GetCurrentCJMood) reads it. */
  lastMissionPassedTime=-1;
+ private priorMissionAge=0;
+ missionPassedAge(now:number){
+  return this.lastMissionPassedTime===-1?-1:Math.min(0xffffffff,this.priorMissionAge+Math.max(0,Math.floor(now)-this.lastMissionPassedTime));
+ }
+ restoreMissionPassedAge(now:number,age:number){
+  this.lastMissionPassedTime=age<0?-1:now>>>0;
+  this.priorMissionAge=Math.max(0,age);
+ }
+ /** CAEPedSpeechAudioEntity::SetCJMood. Only the four regular voices can be forced by SCM. */
+ private moodUntil=0;
+ private basicMood=-1;
+ setCJMood(value:number,duration:number,nowMs:number){
+  const mood=value<<16>>16;
+  this.basicMood=mood===1||mood===5||mood===7||mood===9?mood:-1;
+  this.moodUntil=((nowMs>>>0)+duration)>>>0;
+ }
+ /** CAEPedSpeechAudioEntity::GetCurrentCJMood (0x4E53B0). Gang clothing and group membership
+  * select the gang variant before body shape and clothing stats select a civilian voice. */
+ currentCJMood(nowMs:number,gangSpeech=false,playerPresent=true){
+  if(!playerPresent)return 5;
+  const now=nowMs>>>0,last=this.lastMissionPassedTime;
+  let mood=5;
+  if(this.wanted.level>3)mood=7;
+  else if(this.wanted.level>1)mood=1;
+  else if(last!==-1){
+   if(now<last)this.restoreMissionPassedAge(now,0);
+   else if(this.missionPassedAge(now)<180000)mood=9;
+  }
+  if(this.basicMood!==-1&&now<=this.moodUntil)mood=this.basicMood;
+  if(gangSpeech)return mood-1;
+  if(mood!==5)return mood;
+  const fat=this.stats.get(STAT_FAT);
+  if(fat>=600&&Math.fround(fat-200)>this.stats.get(STAT_MUSCLE))return 3;
+  return this.stats.get(STAT_CLOTHES_RESPECT)>=650&&this.stats.get(STAT_FASHION_BUDGET)>=10000?2:5;
+ }
  /** Both iOS pass handlers (0x1001d6834 and 0x1001e6a7c) commit the pending kills to the career tally. */
  registerMissionPassed(nowMs:number){
   this.stats.increment(STAT_MISSIONS_PASSED,1);
   this.stats.increment(STAT_TOTAL_LEGITIMATE_KILLS,this.stats.get(STAT_KILLS_SINCE_LAST_CHECKPOINT));
   this.stats.set(STAT_KILLS_SINCE_LAST_CHECKPOINT,0);
-  this.lastMissionPassedTime=nowMs>>>0;
+  this.restoreMissionPassedAge(nowMs,0);
  }
  /** The last PLAY_MISSION_PASSED_TUNE the script asked for, by the tune's number. */
  missionPassedTune?:number;

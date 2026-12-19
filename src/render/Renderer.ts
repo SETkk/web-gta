@@ -12,7 +12,7 @@ import {applyWindowedCameraProjection, GAME_CAMERA_FOV, letterboxedCameraFov} fr
 import { NativeCharacter, type CharacterSource } from './NativeCharacter';
 import {NativeCharacterShadow,type ShadowReceiverQuery} from './NativeCharacterShadow';
 import * as THREE from 'three';
-import { cameraNominalDistance, nextCameraMode, readCameraSettings, saveCameraSettings, vehicleZoomScale } from './cameraSettings';
+import { cameraNominalDistance, nextCameraMode, readCameraSettings, saveCameraSettings, vehicleCameraDistance } from './cameraSettings';
 import { bikeFollowAngle, bikeFramingDistance, cameraGlance, coronaLookMask, glanceOrientation, type CameraGlance } from './cameraLook';
 import { WorldLighting } from './WorldLighting';
 import type { Simulation } from '../simulation/Simulation';
@@ -98,6 +98,7 @@ export class GameRenderer {
   scriptShake?:()=>{pitch:number;yaw:number;roll:number}|undefined;
   /** CCamera::m_fNearClipScript while m_bUseNearClipScript holds (SET_NEAR_CLIP, until a restore). */
   scriptNearClip?:number;
+  scriptPedZoom?:number;scriptCarZoom?:number;
   /** CCamera::m_bCamDirectlyBehind, which SET_CAMERA_BEHIND_PLAYER sets: the string camera swings straight
    * behind the ped on the next update and the flag clears. Its in-front counterpart is the other side. */
   /** m_fPedOrientForBehindOrInFront: the ped's heading when SET_CAMERA_BEHIND_PLAYER or _IN_FRONT_OF_PLAYER ran. */
@@ -347,7 +348,7 @@ export class GameRenderer {
     if (!this.cameraReady || this.target.distanceTo(desired) > 25) { this.target.copy(desired); this.cameraReady = true; }
     this.previousTarget.copy(this.target);
     this.target.lerp(desired, 1 - Math.exp(-12 * dt));
-    const nominal = this.aiming?2.4:this.vehicleView?this.vehicleDistance*vehicleZoomScale(this.cameraSettings.vehicle):cameraNominalDistance(this.distanceMode);
+    const nominal = this.aiming?2.4:this.vehicleView?vehicleCameraDistance(this.vehicleDistance,this.cameraSettings.vehicle,this.scriptCarZoom):cameraNominalDistance(this.distanceMode,this.scriptPedZoom);
     const followBike=this.bikeView && carLooks && !paused && !fp && !this.fixedCamera && !this.cameraFocus &&
       !this.aiming && !this.bumperView && this.glance==='none' && elapsed-this.lastLook>2;
     // The walking camera starts too close to see the rear wheel on wide screens.

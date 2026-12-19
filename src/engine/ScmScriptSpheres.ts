@@ -1,5 +1,5 @@
 import {requireAsset} from '../assets/binary';
-import {scriptThingHandle} from './ScmFires';
+import {scriptThingHandle} from './scriptThingHandle';
 /* CTheScripts' script spheres, pinned gta-reversed ead3051: `AddScriptSphere` (0x483B30), `RemoveScriptSphere`
  * (0x483BA0) and `DrawScriptSpheres` (0x4810E0) are reversed. ADD_SPHERE takes the first free of sixteen slots and
  * hands back a handle carrying the slot's unique id above its index; REMOVE_SPHERE frees the slot a live handle names.

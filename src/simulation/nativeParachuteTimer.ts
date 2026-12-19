@@ -1,3 +1,5 @@
+import {wholeFrameMs} from '../core/nativeTimeStep';
+
 /* CPlayerInfo::StreamParachuteWeapon (0x56EB30) and GivePlayerParachute (0x56EC40), pinned gta-reversed
  * 0076f9017b4aeef7433957ac2bd8b6988e9df166: while the player sits in a plane or helicopter, each time the 5000 ms
  * m_nRequireParachuteTimer runs out it is set again to 5000 when the aircraft is more than 50 units over the ground and
@@ -11,7 +13,7 @@ export class NativeParachuteTimer {
  /** One step; `aircraft` is the player's plane or heli with its height over the ground (native units), if any. */
  step(timeStepMs:number,aircraft?:{heightOverGround:number}){
   if(!aircraft)return;
-  const ms=Math.trunc(timeStepMs);
+  const ms=wholeFrameMs(timeStepMs);
   if(this.timer<=ms)this.timer=aircraft.heightOverGround<=PARACHUTE_HEIGHT?0:PARACHUTE_TIMER_MS;
   else this.timer-=ms;
  }

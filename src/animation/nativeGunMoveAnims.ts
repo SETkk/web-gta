@@ -1,3 +1,4 @@
+import {updateAssociationBlend} from './nativeAssociationBlend';
 /* Moving while aiming a gun: CTaskSimpleUseGun's move associations (TaskSimpleUseGun.cpp, reversed).
  *
  * - CTaskSimplePlayerOnFoot::PlayerControlZeldaWeapon feeds the stick / 128 (capped at length 1) to ControlGunMove
@@ -94,10 +95,8 @@ export class NativeGunMoveAnims{
  /** The clump update: blends, the synchronised phase rate (with each clip's speed), then times. */
  update(seconds:number):GunMoveSegment[]{
   let totalTime=0,totalBlend=0;
-  for(const a of [...this.assocs.values()]){
-   a.blend+=a.delta*seconds;
-   if(a.blend<=0&&a.delta<0){a.blend=0;a.delta=Math.max(0,a.delta);if(a.autoRemove){this.assocs.delete(a.clip);continue;}}
-   if(a.blend>1){a.blend=1;a.delta=Math.min(0,a.delta);}
+  for(const a of this.assocs.values()){
+   if(!updateAssociationBlend(a,seconds)){this.assocs.delete(a.clip);continue;}
    if(SYNCED.has(a.clip)&&a.speed>0){totalTime+=this.duration(a.clip)/a.speed*a.blend;totalBlend+=a.blend;}
   }
   const mult=totalTime===0?1:totalBlend/totalTime,segments:GunMoveSegment[]=[];

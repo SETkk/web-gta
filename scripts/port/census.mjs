@@ -23,7 +23,7 @@
 // columns read `unknown`. The Sanny Builder library (command descriptions) is fetched once into
 // scripts/port/.cache unless --offline.
 import {existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
-import {join,relative,resolve} from 'node:path';
+import {basename,join,relative,resolve} from 'node:path';
 import {withSources} from './ts.mjs';
 import {memberBody} from './source-members.mjs';
 
@@ -226,7 +226,7 @@ await withSources(async load=>{
  }).sort((a,b)=>a.firstIndex-b.firstIndex||b.sites-a.sites);
 
  mkdirSync(outDir,{recursive:true});
- const summary={generated:new Date().toISOString(),reference:reference?{path:relative(root,refRoot),commit:reference.commit}:null,
+ const summary={generated:new Date().toISOString(),reference:reference?{path:basename(refRoot),commit:reference.commit}:null,
   totals:{instructions:missionRows.reduce((n,m)=>n+m.instructions,0),commands:commandRows.size,
    byStatus:Object.fromEntries(['core','nop','faithful','authored','silent','skipped','stops'].map(s=>[s,[...commandRows.values()].filter(r=>r.ours.status===s).length]))},
   missions:missionRows,queue:queue.map(({name,opcode,ours,ref,doc,sites,missions,firstMission,portable})=>({name,opcode,status:ours.status,notes:ours.notes??[],handlerLine:ours.line,ref,doc,sites,missions,firstMission,portable}))};

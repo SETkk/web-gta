@@ -21,6 +21,16 @@ export class ScmPickups {
  private next=1;
  private uncollected=0;
  private liveVersion=0;
+ checkpoint(){return {next:this.next,rows:this.all,reports:Array.from(this.reports),nextReport:this.nextReport};}
+ restoreCheckpoint(saved:ReturnType<ScmPickups['checkpoint']>){
+  this.pickups.clear();this.uncollected=0;
+  for(const row of saved.rows){
+   this.pickups.set(row.handle,row);
+   if(!row.collected)this.uncollected++;
+  }
+  this.next=saved.next;this.reports.set(saved.reports);this.nextReport=saved.nextReport;
+  this.liveVersion++;
+ }
  get count(){return this.pickups.size;}
  /** Records that can still appear in the world. */
  get uncollectedCount(){return this.uncollected;}

@@ -16,3 +16,7 @@ test('a ped sees only what is in front of it and inside forty units',()=>{
  expect(pedSightAngleAndRange(at,north,{x:0,y:PED_SIGHT_RANGE-.01})).toBe(true);
  expect(PED_SIGHT_TARGET_RAISE).toBe(1);
 });
+
+test('world positions at the float range boundary stay outside the sight test',()=>{
+ expect(pedSightAngleAndRange({x:0,y:2000},north,{x:0,y:2039.99999})).toBe(false);
+});

@@ -100,3 +100,21 @@ test('RegisterCrime_Immediately adds the chaos at once, and ClearQdCrimes drops 
  expect(w.chaos).toBe(10);
  const q=new NativeWanted();q.registerCrime(CRIME.damagedCop,'cop');q.clearQueuedCrimes();q.update(1.1,true);expect(q.chaos).toBe(0);
 });
+
+test('a deferred scanner report keeps the position at the time of the crime',()=>{
+ const wanted=new NativeWanted(),p={x:5,y:10,z:1};
+ wanted.crimePosition=()=>p;
+ let reported;
+ wanted.onLevelRaisedByCrime=(_,position)=>{reported=position;};
+ wanted.registerCrime(CRIME.destroyVehicle,'car');
+ p.x=55;
+ wanted.update(1.1,true);
+ expect(reported).toEqual({x:5,y:10,z:1});
+});
+
+test('the crime multiplier rounds as a float before converting chaos to an integer',()=>{
+ const w=new NativeWanted();
+ w.multiplier=Math.fround(.01);
+ w.reportCrimeNow(CRIME.destroyHeli,false);
+ expect(w.chaos).toBe(4);
+});

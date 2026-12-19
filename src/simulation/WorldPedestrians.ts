@@ -1,3 +1,5 @@
+import {createPartyCover,groupFleeInRange,nextPartyThreat,pairPartyThreats,stepPartyCover,type PartyCover} from '../ped/nativePartyResponse';
+import {NativeSolicitation,type SolicitationClient} from '../ped/nativeSolicitation';
 import {MAP_Z_LOW_LIMIT,pointRoute,nodeRoute,nodeTarget,nodeLeg,reachedWaypoint,installRoutePlan,type PointRoute,type NodeRoute} from './scriptRoute';
 import {SPECIAL_MODELS_RESOURCE_ID,SPECIAL_PED_MODELS} from '../engine/ScmCutscene';
 import {inArea} from '../engine/areaCode';
@@ -176,6 +178,7 @@ function clearScriptArrest(p:Pedestrian){
  if(order.arrest?.rider)order.arrest.rider.arrested=false;
  p.arrest=0;p.retaliate=0;p.foe=undefined;p.fight=undefined;p.walkRound=undefined;
 }
+type PedResponse={type:number;source?:Pedestrian;enemies?:Pedestrian['party'];vehicleSource?:FleeSourcePosition;playerSource?:boolean;weapon?:number};
 export interface Pedestrian {
  /** Decoded brightness from the most recent ground contact. */
  contactBrightness?:number;
@@ -400,7 +403,7 @@ export interface Pedestrian {
   tracked?:TrackedFlee;direct?:DirectFlee;shooting?:FleeShooting};
  /** CEventHandlerHistory's current event while the ped answers it: its type, its source ped (the player when
   * undefined) and, for damage, the weapon. */
- event?:{type:number;source?:Pedestrian;vehicleSource?:FleeSourcePosition;playerSource?:boolean;weapon?:number};
+ event?:PedResponse&{stored?:PedResponse;hornFlee?:number};
  evacuating?:boolean;
  /** Victim's CTaskSimpleStealthKill: the wound clip, then the final clip if its damage is refused. */
  stealth?:{phase:'wound'|'finish';remaining:number};
@@ -538,7 +541,8 @@ export interface Pedestrian {
   attackWave?:boolean;
   /** A gang party (CPedGroup): its leader and members; `hangout` on the leader is CTaskComplexGangLeader's subtask
    * (stand 5 s, turn to face a member, or a 0 to 15 s walk that ends the party). */
-  party?:{leader:Pedestrian;members:Pedestrian[]};
+  partyCover?:PartyCover;
+  party?:{leader:Pedestrian;members:Pedestrian[];response?:PedResponse};
   partyFollowerSlot?:number;
  /** CPedIntelligence +0x17d/+0x17e: the highest-priority event received since a script last looked (noteEvent). */
  highestEvent?:{type:number;priority:number};
@@ -579,13 +583,6 @@ const NODE_ROUTE_STOP_BLEND=8;
 export const NATIVE_PLAYER_DEFEND_MULT = 0.4;
 /** EVENT_SCRIPT_COMMAND, which the event record passes by. */
 const EVENT_SCRIPT_COMMAND=32;
-/** GetEventPriority of the events the record keeps (Events/*.h): damage 65, a shot whizzing by 36, a shot heard 35, a
- * quiet sound 8. */
-const RECORDED_EVENT_PRIORITY:Readonly<Record<number,number>>={[EVENT.damage]:65,[EVENT.shotFiredWhizzedBy]:36,[EVENT.shotFired]:35,
- [EVENT.seenPanickedPed]:EVENT_PRIORITY[EVENT.seenPanickedPed],
- [EVENT.vehicleOnFire]:EVENT_PRIORITY[EVENT.vehicleOnFire],
- [EVENT.acquaintancePedDislike]:24,[EVENT.soundQuiet]:8,[EVENT.chatPartner]:5,[EVENT.sexyVehicle]:3,
- [EVENT.pedToFlee]:2,[EVENT.pedToChase]:1};
 /** AccountForPedDamageStats' cut for a blow between friends (0x10028a18c): a tenth (0x10058cb80), at most 12.5. */
 const FRIENDLY_DAMAGE_FACTOR=Math.fround(.1),FRIENDLY_DAMAGE_CAP=12.5;
 /** How long a dragged-out driver stays on the ground before his get-up (authored: the stand-up task is unreversed). */
@@ -989,7 +986,7 @@ export class WorldPedestrians {
   * group holds a gun (not melee). */
  private partyKillAppropriate(party:NonNullable<Pedestrian['party']>,attackerHoldsGun:boolean){
   if(!attackerHoldsGun)return true;
-  return party.members.some(m=>m.health>0&&this.holdsGun(m));
+  return party.members.some(m=>m.health>0&&this.hasActiveNonMeleeWeapon(m));
  }
  /** CEventEditableResponse::InformGroup -> CGroupEventHandler for a gang party member wearing GangMbr.ped. Returns
   * true when the group decision maker handled (or intentionally ignored, e.g. friend) the event. */
@@ -998,21 +995,68 @@ export class WorldPedestrians {
   const dm=this.scriptDecisionMaker?.(p.decisionMaker)??this.catalog?.decisionMakers[p.decisionMaker];
   if(!dm)return false;
   if(!wantsInformGroup(dm,event,relationship,false,()=>this.damageRandom.next()/32768))return false;
-  // CGroupEventHandler: friendly events with 0% on GangMbr.ped never reach InformGroup; hostile/player ones rally the
-  // whole party via ComputeKillThreatsBasicResponse or ComputeFleePedResponse.
+  // CPedGroupIntelligence::AddEvent rejects a member as the source for
+  // the entire group, even when another member was the one who noticed it.
+  if(source&&party.members.includes(source))return true;
+  // IsGroupResponding counts only tasks allocated by this response. A new
+  // personal fight by a former responder must not keep an old group event alive.
+  const active=party.response;
+  if(active&&party.members.some(m=>m.health>0&&(m.event===active||m.event?.stored===active)&&(m.retaliate>0||m.flee>0||m.partyCover))){
+   // ShouldSetHighestPriorityEventAsCurrent allows repeated damage. Gunshots
+   // have their own player-over-NPC rule. A repeated aimed gun cannot interrupt.
+   if(!(event===EVENT.damage&&active.type===EVENT.damage)&&!takesPriorityOverCurrentEvent(active,event,source))return true;
+  }
   const fight=this.partyKillAppropriate(party,attackerHoldsGun);
+  if(!fight&&!groupFleeInRange(party,(source?.actor??this.sim).player.position))return true;
+  const targets=fight&&source?.party?pairPartyThreats(party,source.party):undefined;
+  const response={type:event,source,enemies:targets?source?.party:undefined};
+  party.response=undefined;
   for(const m of party.members){
-   if(m.health<=0||m.down>0||m.officer||m.follow)continue;
-   if(source&&m===source)continue;
-   m.event={type:event,source};
-   if(fight)this.killPedOnFoot(m,source,event);
-   else this.fleeFromPlayer(m,60,source);
+   if(m.health<=0||m.down>0||m.officer||m.follow||this.hasScriptTask(m))continue;
+   const temporary=m.event?.type===EVENT.potentialGetRunOver?m.event:undefined;
+   // CTaskAllocatorKillThreatsBasicRandomGroup::AllocateTasks splits a mixed
+   // party into armed attackers and members seeking cover behind them.
+   m.partyCover=undefined;
+   if(!fight){
+    m.retaliate=0;m.foe=undefined;m.fight=undefined;
+    if(source)this.startTrackedPedFlee(m,source,60,10);
+    else this.startTrackedPlayerFlee(m,60,10);
+   }else if(attackerHoldsGun&&!this.hasActiveNonMeleeWeapon(m)){
+    m.retaliate=m.flee=0;m.fleePlayer=undefined;m.foe=undefined;m.fight=undefined;
+    m.partyCover=createPartyCover(source);
+   }else this.killPedOnFoot(m,targets?.get(m)??source,event);
+   // A temporary dodge runs above the group's main task.
+   if(temporary){temporary.stored=response;m.event=temporary;}
+   else m.event=response;
+   party.response=response;
   }
   return true;
  }
- private answering(p:Pedestrian){return p.retaliate>0||p.flee>0||!!p.gunReact||!!p.evade||!!p.carReact||!!p.duckTimer||!!p.gunAimPose||!!p.turnToFace||!!p.investigate||!!p.disturbance;}
- /** Whether an event of `type` from `source` (the player when undefined) displaces the one the ped answers. */
- private takesPriority(p:Pedestrian,type:number,source?:Pedestrian){return takesPriorityOverCurrentEvent(p.event&&this.answering(p)?p.event:undefined,type,source);}
+ private answering(p:Pedestrian){return !!p.evade||!!p.carReact||this.persistentResponse(p);}
+ private persistentResponse(p:Pedestrian){return !!p.partyCover||p.retaliate>0||p.flee>0||!!p.gunReact||!!p.duckTimer||!!p.gunAimPose||!!p.turnToFace||!!p.investigate||!!p.disturbance;}
+ /** CEventHandlerHistory::TickStoredEvent restores the previous source after
+  * the temporary task ends. The native store timer does not expire it. */
+ private currentResponse(p:Pedestrian){
+  const event=p.event;
+  if(!event)return;
+  if(event.type!==EVENT.potentialGetRunOver)return this.persistentResponse(p)?event:undefined;
+  if(p.evade||p.carReact||event.hornFlee&&p.flee>0)return event;
+  return p.event=event.stored&&this.persistentResponse(p)?event.stored:undefined;
+ }
+ /** CEventHandler::SetEventResponseTask clears the temporary slot when a
+  * stronger persistent response replaces it. A priority query alone cannot abort a task. */
+ private replaceResponse(p:Pedestrian,event:PedResponse){
+  if(p.event?.type===EVENT.potentialGetRunOver){
+   if(p.evade)p.impulse={x:0,z:0};
+   p.carReact=undefined;p.evade=undefined;
+   if(p.event.hornFlee&&p.flee<=p.event.hornFlee)p.flee=0;
+   p.gunReact=undefined;
+  }
+  p.event=event;
+ }
+ private takesPriority(p:Pedestrian,type:number,source?:Pedestrian){
+  return takesPriorityOverCurrentEvent(this.currentResponse(p),type,source);
+ }
  /** CPed::GiveWeaponAtStartOfFight (0x5E8AB0): unarmed non-mission gangsters, dealers, criminals and prostitutes may
   * draw a pistol or knife by m_nRandomSeed % 1024. */
  private giveStartOfFightWeapon(p:Pedestrian){
@@ -1062,7 +1106,7 @@ export class WorldPedestrians {
   const attackerHoldsGun=source?this.hasActiveNonMeleeWeapon(source):!!this.playerHasNonMeleeWeapon?.();
   if(this.informPartyEvent(p,EVENT.damage,relationship,source,attackerHoldsGun))return true;
   const task=this.decide(p,EVENT.damage,relationship);if(task===undefined)return false;
-  p.event={type:EVENT.damage,source,weapon,playerSource:!source};
+  this.replaceResponse(p,{type:EVENT.damage,source,weapon,playerSource:!source});
   const fleeDamage=()=>{if(p.wantedByPolice&&source&&pedTypeInfo(source).officer)this.startFleeShooting(p,source);else this.fleeFromAttacker(p,source,false);};
   switch(task){
    case TASK.killPedOnFoot:
@@ -1390,7 +1434,7 @@ export class WorldPedestrians {
    if(cop.criminalTarget)return;
    this.clearCopSeek(cop);
    if(cop.crossing)this.cancelCrossing(cop);
-   cop.event={type,source,weapon};
+   this.replaceResponse(cop,{type,source,weapon});
    this.fleeFromAttacker(cop,source,false);
    return;
   }
@@ -1400,7 +1444,7 @@ export class WorldPedestrians {
    case 'COP':case 'MEDIC':case 'FIREMAN':case 'MISSION1':return;
   }
   cop.flee=0;cop.fleePlayer=undefined;
-  cop.criminalTarget=source;cop.copWeapon='pistol';cop.event={type,source,weapon};
+  cop.criminalTarget=source;cop.copWeapon='pistol';this.replaceResponse(cop,{type,source,weapon});
  }
  private addCopCriminal(cop:Pedestrian,source:Pedestrian){
   const type=pedTypeName(source)?.toUpperCase();
@@ -1817,11 +1861,14 @@ export class WorldPedestrians {
    this.lookAtDeadPedAsPlayer(dead);
    for(const o of this.people){
     // CEventDeadPed is priority 15: a ped answering a stronger event (a fight, a flee from a shot) ignores the body.
-    if(o===dead||o.health<=0||o.down>0||o.investigate||o.follow||o.look&&o.lookTarget===dead||!this.takesPriority(o,EVENT.deadPed,dead))continue;
+    if(o===dead||o.health<=0||o.down>0||o.investigate||o.follow||o.look&&o.lookTarget===dead)continue;
     const q=o.actor.player.position,dx=b.x-q.x,dy=b.y-q.y,dz=b.z-q.z;
     if(dx*dx+dy*dy+dz*dz>64||dx*Math.sin(o.actor.player.heading)+dz*Math.cos(o.actor.player.heading)<0)continue;
     const relationship=this.relationshipTo(o,dead);
     const task=this.decide(o,EVENT.deadPed,relationship,this.deadPedRandom)??deadPedDecisionTask(o.decisionMaker,relationship,this.deadPedRandom);
+    if(task===TASK.none)continue;
+    this.noteEvent(o,EVENT.deadPed);
+    if(!this.takesPriority(o,EVENT.deadPed,dead))continue;
     if(task===TASK.investigateDeadPed){
      o.event={type:EVENT.deadPed,source:dead};
      o.investigate={phase:'stand',time:1,body:dead,start:{x:q.x,z:q.z},lookMs:5000+Math.floor(this.deadPedRandom()*2000)};o.loiter=false;
@@ -1842,11 +1889,12 @@ export class WorldPedestrians {
    for(const p of this.people){
     if(p.health<=0||p.follow)continue;
     const q=p.actor.player.position;if((q.x-c.x)**2+(q.z-c.z)**2>radius*radius)continue;
-    if(!this.takesPriority(p,EVENT.danger))continue;
     const relationship=pilot==='player'?this.relationshipTo(p):pilot==='cop'?this.relationshipTo(p,{pedType:'COP'} as Pedestrian):RELATIONSHIP.neutral;
     const task=this.decide(p,EVENT.danger,relationship);
     // CAR_DRIVE_MISSION_FLEE_SCENE falls through to the smart flee for a ped on foot.
     if(task!==TASK.smartFleeEntity&&task!==TASK.carDriveMissionFleeScene)continue;
+    this.noteEvent(p,EVENT.danger);
+    if(!this.takesPriority(p,EVENT.danger))continue;
     // GetSourceEntity returns the driver when present, otherwise the aircraft itself.
     p.event={type:EVENT.danger,vehicleSource:at};this.startTrackedFlee(p,100000,c,at);
     p.retaliate=0;p.gunReact=undefined;p.investigate=undefined;
@@ -2298,6 +2346,9 @@ export class WorldPedestrians {
    mapAttractorExists?:(key:string)=>boolean;
    /** CPedAttractorManager's attractors: one queue per placed effect a ped has registered with. */
    private attractorQueues=new Map<string,AttractorQueue>();
+   registeredAtAttractor(p:Pedestrian){
+    return !!p.attract&&(this.attractorQueues.get(p.attract.key)?.slotOf(p.id)??-1)>=0;
+   }
    /** The last GeneratePedsAtAttractors attempt, for the dev state. */
    private attractorDebug:{near:number;candidates:number;outcome:string}={near:0,candidates:0,outcome:'untried'};
    applyEntryExitPedRoster(door:string,area:number){
@@ -3540,9 +3591,9 @@ export class WorldPedestrians {
   const origin=()=>{const q=threat.actor.player.position;return {...q,y:q.y+PED_ORIGIN_HEIGHT};};
   this.startTrackedFlee(p,safe,origin(),()=>this.people.includes(threat)?origin():undefined,duration,threat);
  }
- private startTrackedPlayerFlee(p:Pedestrian,safe:number){
+ private startTrackedPlayerFlee(p:Pedestrian,safe:number,duration=SMART_FLEE_SECONDS){
   const origin=()=>{const q=this.sim.player.position;return {...q,y:q.y+PED_ORIGIN_HEIGHT};};
-  this.startTrackedFlee(p,safe,origin(),origin,SMART_FLEE_SECONDS,'player');
+  this.startTrackedFlee(p,safe,origin(),origin,duration,'player');
  }
  startSeatedWitnessFlee(p:Pedestrian,source:FleeSourcePosition){
   const origin=source();
@@ -3638,7 +3689,7 @@ export class WorldPedestrians {
    this.noteEvent(p,EVENT.vehicleOnFire);
    // Priority 54: a ped answering damage (65) keeps fighting.
    if(!this.takesPriority(p,EVENT.vehicleOnFire))continue;
-   if(task===TASK.fleeEntity){p.event={type:EVENT.vehicleOnFire};this.startDirectFlee(p,15,at,position);continue;}
+   if(task===TASK.fleeEntity){this.replaceResponse(p,{type:EVENT.vehicleOnFire});this.startDirectFlee(p,15,at,position);continue;}
    const car=p.lastVehicle;
    if(!car||car.disposed)continue; // SmartFleeEntity has no first subtask without a source.
    this.startVehicleFireFlee(p,car,task===TASK.carDriveMissionFleeScene?60:15);
@@ -3647,7 +3698,7 @@ export class WorldPedestrians {
  /** SmartFleeEntity following a fire response. A seated crew supplies the burning car on exit. */
  startVehicleFireFlee(p:Pedestrian,car:NonNullable<Pedestrian['lastVehicle']>,safe=15){
   if(p.health<=0||car.disposed)return;
-  p.event={type:EVENT.vehicleOnFire};p.retaliate=0;
+  this.replaceResponse(p,{type:EVENT.vehicleOnFire});p.retaliate=0;
   this.startTrackedVehicleFlee(p,car,safe);
  }
  private startTrackedVehicleFlee(p:Pedestrian,car:NonNullable<Pedestrian['lastVehicle']>,safe:number){
@@ -4517,7 +4568,8 @@ export class WorldPedestrians {
   * scripts have run (0x1001cdfd0). */
  noteEvent(p:Pedestrian,type:number){
   if(type===EVENT_SCRIPT_COMMAND)return;
-  const priority=RECORDED_EVENT_PRIORITY[type]??0;
+  if(type===0){p.highestEvent=undefined;return;}
+  const priority=EVENT_PRIORITY[type]??0;
   if(!p.highestEvent||priority>p.highestEvent.priority)p.highestEvent={type,priority};
  }
  clearMissionEvents(){for(const p of this.people)if(p.mission)p.highestEvent=undefined;}
@@ -5674,7 +5726,7 @@ export class WorldPedestrians {
   }
   private leaveParty(p:Pedestrian){
    const party=p.party;if(!party)return;
-   const detach=(m:Pedestrian)=>{this.stopGangLean(m);m.party=undefined;m.partyFollowerSlot=undefined;m.hangout=undefined;m.lookTarget=undefined;this.restorePartyDecisionMaker(m);};
+   const detach=(m:Pedestrian)=>{this.stopGangLean(m);m.party=undefined;m.partyCover=undefined;m.partyFollowerSlot=undefined;m.hangout=undefined;m.lookTarget=undefined;this.restorePartyDecisionMaker(m);};
    const rest=party.members.filter(m=>m!==p&&m.health>0);
    for(const m of party.members)if(!rest.includes(m))detach(m);
    party.members.splice(0,party.members.length,...rest);
@@ -5890,9 +5942,11 @@ export class WorldPedestrians {
    // Its AffectsPed has no combat test: a ped fighting over a shot (35) or a hated sighting (26) still gets out of the
    // way, the kill task (the non-temporary response) resuming after the dodge.
    // The vehicle-collision scan raises the event once a 30 fps game frame, so its random response rolls that often.
-   if(this.frameDue&&!p.evade&&!p.carReact&&this.takesPriority(p,EVENT.potentialGetRunOver)){
+   if(this.frameDue&&!p.evade&&!p.carReact&&this.runOverVehicles.length){
     for(const v of this.runOverVehicles){
      if(v.body===p.knockedFromBike?.body||!potentialGetRunOver({x:state.position.x,z:state.position.z,height:state.position.y},v))continue;
+     const previous=this.currentResponse(p);
+     if(!takesPriorityOverCurrentEvent(previous,EVENT.potentialGetRunOver))break;
      const r=vehiclePotentialCollisionResponse({ped:state.position,isCop:p.officer,createdByGame:!p.mission,vehicle:v,random01:this.damageRandom.next()/32768,randomInt1000:this.damageRandom.next()%1000,respondingToRunOver:false,randomRange:(a,b)=>a+this.damageRandom.next()%(b-a)});
      const face={...v.position};
      if(r.task==='evasiveStep'||r.task==='evasiveDive'){
@@ -5907,7 +5961,11 @@ export class WorldPedestrians {
      }else if(r.task==='face'){
       p.carReact={time:0,duration:0,face,turned:false,fromFarHorn:true};
      }else if(r.task==='flee'){p.flee=Math.max(p.flee,r.seconds);p.fleeFrom={...v.position};}
-     if(r.task!=='none'){p.event={type:EVENT.potentialGetRunOver};p.gunReact=undefined;break;}
+     if(r.task!=='none'){
+      this.noteEvent(p,EVENT.potentialGetRunOver);
+      p.event={type:EVENT.potentialGetRunOver,stored:previous,hornFlee:r.task==='flee'?r.seconds:undefined};
+      break;
+     }
     }
    }
    const turn=(heading:number,rate:number)=>{let d=heading-state.heading;d=Math.atan2(Math.sin(d),Math.cos(d));const step=p.headingChange*Math.PI/180*rate*50*dt;state.heading+=Math.max(-step,Math.min(step,d));return Math.abs(d)<=.2;};
@@ -6649,6 +6707,24 @@ export class WorldPedestrians {
   }
   /** CPhysical::m_vecMoveSpeed of a ped on foot, from its last step's travel: renderer axes, units a second. */
   velocityOf(p:Pedestrian){if(p.scriptVelocity)return {...p.scriptVelocity};const s=p.actor.player,dt=this.stepDt;return {x:(s.position.x-s.previous.x)/dt,y:(s.position.y-s.previous.y)/dt,z:(s.position.z-s.previous.z)/dt};}
+  readonly solicitation=new NativeSolicitation<Pedestrian>();
+  solicitationClient?:()=>SolicitationClient|undefined;
+  private solicitationClock=0;
+  private stepSolicitation(dt:number){
+   const manager=this.solicitation,client=this.solicitationClient;
+   if(!client)return;
+   this.solicitationClock+=dt*1000;
+   const available=(p:Pedestrian)=>!p.outsideArea&&!p.mission&&!p.frozen&&!p.order&&!p.sequence&&!p.attract&&
+    !p.follow&&!p.chat&&!p.loiter&&!p.air&&p.health>0&&p.flee<=0&&p.retaliate<=0&&p.down===0;
+   if(this.frameDue)for(const ped of this.people){
+    if(ped.pedType!=='PROSTITUTE'||!available(ped))continue;
+    manager.scan(ped,this.solicitationClock,ped.actor.player.position,ped.pedScanner?.entities??[],p=>p.officer,client);
+   }
+   const owner=manager.current?.owner;
+   if(!owner)return;
+   const pos=owner.actor.player.position;
+   return manager.update(this.people.includes(owner)&&available(owner)?client():undefined,pos,dt);
+  }
   beforeStep(dt:number,cars:Iterable<WorldCar>){
    if(dt>0)this.stepDt=dt;
    const area=this.visibleArea?.();
@@ -6663,6 +6739,7 @@ export class WorldPedestrians {
     }
    }
    this.frameClock+=dt;this.frameDue=this.frameClock>=1/30;if(this.frameDue){this.frameClock-=1/30;this.deliverSeenPanickedPeds();this.stepPedScanners(cars);}
+   const solicitationGoal=this.stepSolicitation(dt);
    this.stepPursuitRoster();
    if(this.carArrest){
     const {cop,car}=this.carArrest;
@@ -6837,9 +6914,9 @@ export class WorldPedestrians {
       const position=p.body.translation(),standing={...position,y:position.y+.6},ignored=p.ignoredColliders;
       const blocksStanding=(collider:RAPIER.Collider)=>{
        if(collider.solverGroups()===PED_SOLVER_GROUPS||ignored?.has(collider.handle)||crashBike?.colliders.has(collider.handle))return false;
-       // CTaskSimpleGetUp can finish underneath a two-wheeler, even after the crash collision ignore has expired.
+       // CTaskSimpleGetUp can finish underneath a bike or quad, even after the crash collision ignore has expired.
        const body=collider.parent();
-       return !body||!bikes.some(bike=>!bike.quad&&bike.body.handle===body.handle);
+       return !body||!bikes.some(bike=>bike.body.handle===body.handle);
       };
       const clearance={...standing,y:standing.y+PED_GET_UP_FOOT_CLEARANCE/2};
       if(this.sim.world.intersectionWithShape(clearance,p.body.rotation(),PED_GET_UP_STAND_PROBE,undefined,undefined,p.collider,p.body,blocksStanding)){p.down=.8;p.view.playReaction('ko_skid_front',.8);}
@@ -6855,7 +6932,13 @@ export class WorldPedestrians {
    // CTaskComplexKillPedOnFoot keeps the target it was built with, and CTaskComplexKillPedOnFootMelee ends once that
    // target is dead or gone (!m_target || m_fHealth <= 0): the fight is over, it never turns on the player instead.
    // A group member's kill task ends the same way, and he goes back to following.
-   if(p.foe&&(p.foe.health<=0||!this.people.includes(p.foe))){p.foe=undefined;p.retaliate=0;p.fight=undefined;}
+   if(p.foe&&(p.foe.health<=0||!this.people.includes(p.foe))){
+    const current=p.event?.type===EVENT.potentialGetRunOver?p.event.stored:p.event;
+    const enemies=current?.enemies;
+    const next=enemies&&p.party?.response===current&&p.retaliate>0&&!this.hasScriptTask(p)?nextPartyThreat(p,enemies):undefined;
+    p.fight=undefined;p.foe=next;
+    if(!next)p.retaliate=0;
+   }
    if(p.fleePlayer?.direct&&(p.flee>0||fleeExpired)&&p.down===0)this.stepDirectFlee(p,p.fleePlayer,p.fleePlayer.direct,dt,fleeExpired);
    else if(p.fleePlayer?.tracked){
     const {tracked,shooting}=p.fleePlayer;
@@ -6863,7 +6946,8 @@ export class WorldPedestrians {
    }
    else this.stepPlanarFlee(p,dt);
    if(p.flee<=0)p.fleePlayer=undefined;
-   if(p.event&&!this.answering(p))p.event=undefined;
+   if(p.event?.hornFlee)p.event.hornFlee=Math.max(0,p.event.hornFlee-dt);
+   if(p.event&&!this.currentResponse(p))p.event=undefined;
    // CTaskComplexOnFire's CTaskComplexSmartFleeEntity: sprint away from the player while the fire lasts,
    // with CTX_GLOBAL_PAIN_ON_FIRE said at a tenth probability (one line at a time).
    // CTaskComplexOnFire: a ped under water has his fire put out (Extinguish) and burns no more.
@@ -6885,8 +6969,9 @@ export class WorldPedestrians {
    const interiorWalking=p.interiorWander&&!holdingEventPose&&!p.order&&!p.attract&&!p.frozen&&!p.air&&p.health>0&&p.down===0&&p.flee<=0&&p.retaliate<=0
     &&(!p.officer||!p.goTo&&!p.chase&&!p.criminalTarget&&!p.cullZoneGuard&&!p.pursuitCarSeek&&!this.activePursuitArrest(p));
    if(p.interiorWander&&!interiorWalking&&!holdingEventPose)p.interiorWander.goal=undefined;
+   const seekingClient=solicitationGoal&&this.solicitation.current?.owner===p?solicitationGoal:undefined;
    const interiorGoal=interiorWalking?this.interiorWanderGoal(p):undefined;
-   let to=interiorGoal??this.wanderPoint(p),dx=to.x-state.position.x,dz=to.z-state.position.z;
+   let to=seekingClient??interiorGoal??this.wanderPoint(p),dx=to.x-state.position.x,dz=to.z-state.position.z;
    // CTaskComplexRoadRage out of the car: CTaskComplexTurnToFaceEntity at the player, CTaskSimpleShakeFist (FUCKU),
    // then CTaskComplexSeekEntity and CTaskComplexKillPedOnFoot for 20 s.
    if(p.rage&&p.health>0&&p.down===0){
@@ -7226,7 +7311,7 @@ export class WorldPedestrians {
    // Wanted level alone does not end CTaskComplexWanderCop; a new assignment does.
    const copAssigned=p.officer&&(this.activePursuitArrest(p)||!!p.pursuitCarSeek||!!p.cullZoneGuard||!!p.chase||!!p.criminalTarget||!!p.goTo);
    if(p.crossing&&(copAssigned||p.order))this.cancelCrossing(p);
-   const wandering=!!p.target&&!p.order&&!p.loiter&&!fleeing&&!p.crossing&&!copAssigned&&!p.investigate&&!p.disturbance&&!holdingEventPose&&p.scratch<=0;
+   const wandering=!p.partyCover&&!seekingClient&&!!p.target&&!p.order&&!p.loiter&&!fleeing&&!p.crossing&&!copAssigned&&!p.investigate&&!p.disturbance&&!holdingEventPose&&p.scratch<=0;
    const canScanWander=wandering&&this.activeWanderer(p)&&!/^(COP|MEDIC|CRIMINAL)$/i.test(pedTypeName(p)??'');
    if(p.admiredVehicle&&(!canScanWander||this.elapsed>=p.admiredVehicle.until)){
     if(p.look&&p.look===p.admiredVehicle.look){p.look=undefined;p.view.setHeadLook(undefined,0);}
@@ -7339,7 +7424,7 @@ export class WorldPedestrians {
    if(p.party&&p.health>0&&p.down===0){
     const leader=p.party.leader,alive=p.party.members.filter(m=>m.health>0);
     if(leader.health<=0||!this.people.includes(leader))this.leaveParty(leader);
-    else if(p.flee<=0&&p.retaliate<=0&&!p.fight&&!p.gunReact&&!p.evade&&!p.carReact&&!p.attackWave){
+    else if(!p.partyCover&&p.flee<=0&&p.retaliate<=0&&!p.fight&&!p.gunReact&&!p.evade&&!p.carReact&&!p.attackWave){
      const h=leader.hangout;
      const facePoint=(x:number,z:number)=>{let delta=Math.atan2(x-state.position.x,z-state.position.z)-state.heading;delta=Math.atan2(Math.sin(delta),Math.cos(delta));const turn=p.headingChange*Math.PI/180*50*dt;state.heading+=Math.max(-turn,Math.min(turn,delta));return Math.abs(delta);};
      const faceToward=(t:Pedestrian)=>facePoint(t.actor.player.position.x,t.actor.player.position.z);
@@ -7534,7 +7619,7 @@ export class WorldPedestrians {
    if(!killTaskPaused&&!p.officer&&p.health>0&&p.down===0){
     const t=this.sim.player.position,d=Math.hypot(t.x-state.position.x,t.z-state.position.z);
     if(p.mission&&p.gang===undefined)this.scanMissionEnemies(p,dt);
-    if(p.gang!==undefined&&!p.follow&&!p.turfFoe&&p.retaliate<=0&&p.flee<=0){
+    if(p.gang!==undefined&&!p.follow&&!p.partyCover&&!p.turfFoe&&p.retaliate<=0&&p.flee<=0){
      p.acquaintanceScan=(p.acquaintanceScan??this.turfRandom()*ACQUAINTANCE_FIRST_SCAN_SECONDS)-dt;
      if(p.acquaintanceScan<=0){
       p.acquaintanceScan=ACQUAINTANCE_SCAN_SECONDS;
@@ -7896,6 +7981,17 @@ export class WorldPedestrians {
    }
    // Always keep muzzle flash material visibility synced with p.flash, even when walking or idle.
    if(p.gun)for(const binding of p.gun.materialBindings)if(binding.source.texture.toLowerCase().startsWith('muzzle'))binding.material.visible=p.flash>0;
+    let coverSpeed:number|undefined;
+    if(p.partyCover){
+     const event=p.event?.type===EVENT.potentialGetRunOver?p.event.stored:p.event;
+     if(!p.party||!event||p.party.response!==event||p.health<=0||p.retaliate>0||p.flee>0||p.follow||this.hasScriptTask(p)){
+      p.partyCover=undefined;
+     }else if(p.down<=0&&reactSpeed===undefined&&reactionHold===undefined){
+      const steer=stepPartyCover(p,p.partyCover,this.sim.player,m=>this.hasActiveNonMeleeWeapon(m),dt);
+      if(steer){dx=steer.dx;dz=steer.dz;coverSpeed=steer.speed;}
+      else p.partyCover=undefined;
+     }
+    }
     // CTaskComplexWalkRoundBuildingAttempt, while it runs, steers the ped round the wall it walked into.
     let walkRoundSpeed:number|undefined;
     if(p.walkRound){const steer=this.stepWalkRound(p,dt);if(steer){dx=steer.dx;dz=steer.dz;walkRoundSpeed=steer.speed;}}
@@ -7917,11 +8013,11 @@ export class WorldPedestrians {
     if(!p.walkRound&&!p.walkRoundObject&&p.blocked>.3&&p.down===0&&length0>.01){const slide=sidestepDirection(dx/length0,dz/length0,p.id%2?1:-1);dx=slide.x*length0;dz=slide.z*length0;}
      const retaliating=!carMeleeOrder&&!p.officer&&p.retaliate>0&&p.health>0&&p.down===0&&(!p.follow||(p.foe?.health??0)>0)&&p.taunt===undefined;
      const retaliateDist=retaliating?Math.hypot((p.foe&&p.foe.health>0?p.foe.actor.player.position:this.sim.player.position).x-state.position.x,(p.foe&&p.foe.health>0?p.foe.actor.player.position:this.sim.player.position).z-state.position.z):Infinity;
-     const wanderSpeed=p.target||interiorGoal?(p.evacuating?p.sprintSpeed:p.walkSpeed):0;
-     const length=Math.hypot(dx,dz),target=p.down>0||p.stagger>0||p.scratch>0||p.taunt!==undefined||p.drowning||p.landing!==undefined||p.air||p.rage||p.chat||p.loiter&&p.flee<=0&&p.retaliate<=0?0:walkRoundSpeed??reactionHold??(fleeing||retaliating?undefined:orderSpeed)??policeSpeed??gunHold??followSpeed??reactSpeed??investigateSpeed??stealSpeed??hangoutSpeed??fleeEntry?.speed??fleeDriveUp?.speed??(retaliating?(retaliateDist>MELEE_SEEK_REACH&&!p.fight&&!p.flags?.stayInSamePlace?p.runSpeed:0):(p.flee>0?p.sprintSpeed:wanderSpeed));
+     const wanderSpeed=seekingClient?(this.solicitation.current?.waiting?0:p.walkSpeed):p.target||interiorGoal?(p.evacuating?p.sprintSpeed:p.walkSpeed):0;
+     const length=Math.hypot(dx,dz),target=p.down>0||p.stagger>0||p.scratch>0||p.taunt!==undefined||p.drowning||p.landing!==undefined||p.air||p.rage||p.chat||p.loiter&&!p.partyCover&&p.flee<=0&&p.retaliate<=0?0:walkRoundSpeed??reactionHold??coverSpeed??(fleeing||retaliating?undefined:orderSpeed)??policeSpeed??gunHold??followSpeed??reactSpeed??investigateSpeed??stealSpeed??hangoutSpeed??fleeEntry?.speed??fleeDriveUp?.speed??(retaliating?(retaliateDist>MELEE_SEEK_REACH&&!p.fight&&!p.flags?.stayInSamePlace?p.runSpeed:0):(p.flee>0?p.sprintSpeed:wanderSpeed));
     // Eased gait: peds burst from their current pace instead of teleporting
     // to full sprint, so hit-frame strikes still connect mid-exchange.
-    if((reactionHold===0||crossingSpeed===0||busStanding)&&target===0)p.gait=0;
+    if((reactionHold===0||coverSpeed===0||crossingSpeed===0||busStanding)&&target===0)p.gait=0;
     else p.gait+=(target-p.gait)*(1-Math.exp(-8*dt));
     const speed=p.gait;
     // The plain wander's CTaskSimpleGoToPoint at a walk or faster, the only go-to ProcessStaticCounter counts here.

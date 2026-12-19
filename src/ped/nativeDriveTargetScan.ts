@@ -29,6 +29,18 @@ export class NativeDriveTargetScan<Ped,Vehicle>{
    const state=this.world.ped(p);return state&&(o.player||!state.dead)?state.position:undefined;
   },scanDistance);
  }
+ /** CPedIntelligence::GetPedScanner keeps references across vehicle transitions.
+  * Recheck health and task state at query time, including deaths since the scan. */
+ deadCandidates(status:(ped:Ped)=>{alive:boolean;ducking:boolean}){
+  const result:{position:PedScanPoint;ducking:boolean}[]=[];
+  for(const ped of this.peds.entities){
+   if(ped===undefined)continue;
+   const current=this.world.ped(ped);if(!current)continue;
+   const state=status(ped);
+   if(!state.alive)result.push({position:current.position,ducking:state.ducking});
+  }
+  return result;
+ }
  /** CTaskComplexDriveToPoint::IsTargetBlocked (0x6452C0/0x6432A0). Cached references use their live positions. */
  blocked(driver:Ped,vehicle:Vehicle,target:PedScanPoint){
   const origin=this.world.ped(driver)?.position;

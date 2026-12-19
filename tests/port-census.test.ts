@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,readFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -22,6 +22,7 @@ test('the census inventories every command of the original script and ranks the 
  // Nor do the streamed scripts of the Ammu-Nation counter and the restaurants stop.
  for(const name of ['ammu.scm','junkfud.scm'])expect((byName.get(name) as any).byStatus.stops).toBe(0);
  // Every queued command is one the census flagged, and each names where it is first used.
+ expect(census.totals.byStatus.skipped).toBe(0);
  expect(census.queue.length).toBeGreaterThan(0);
  for(const q of census.queue){expect(['authored','silent','skipped','stops']).toContain(q.status);expect(q.firstMission).toBeTruthy();}
  // The mission-audio slots and the mission-passed tune have a host that plays them (the iOS port's SCRIPT and BEATS packs).
@@ -30,3 +31,25 @@ test('the census inventories every command of the original script and ranks the 
  // The main host wires REQUEST_COLLISION by a named function reference, not an inline callback.
  expect(census.queue.find((q:any)=>q.name==='REQUEST_COLLISION')).toBeUndefined();
 },130000);
+
+test('engine census excludes both spellings of disabled hooks and self-call stubs',()=>{
+ const ref=mkdtempSync(join(tmpdir(),'engine-census-'));
+ try{
+  const source=join(ref,'source','game_sa'),out=join(ref,'report');
+  mkdirSync(source,{recursive:true});
+  writeFileSync(join(source,'Probe.cpp'),`
+   RH_ScopedClass(CProbe);
+   RH_ScopedInstall(Default, 0xf00001);
+   RH_ScopedInstall(Enabled, 0xf00002, { .Reversed = true });
+   RH_ScopedInstall(Disabled, 0xf00003, { .Reversed = false });
+   RH_ScopedInstall(Legacy, 0xf00004, { .reversed=false });
+   RH_ScopedInstall(Stub, 0xf00005);
+   void CProbe::Stub(){ plugin::Call<0xf00005>(); }
+  `);
+  const run=spawnSync(process.execPath,['scripts/port/engine-census.mjs','--ref',ref,'--out',out],{encoding:'utf8'});
+  expect(run.status,run.stderr).toBe(0);
+  const report=JSON.parse(readFileSync(join(out,'engine-census.json'),'utf8'));
+  expect(report.totals).toMatchObject({functions:5,reversed:2});
+  expect(report.classes[0].missing).toEqual(['Default 0xf00001','Enabled 0xf00002']);
+ }finally{rmSync(ref,{recursive:true,force:true});}
+});

@@ -45,3 +45,12 @@ test('bike follow checks a bounded arc only when the rider would be cropped', ()
   expect(bikeFollowAngle(0, -.9, 0, 9, 36, yaw => yaw < -.5 ? 9 : 1)).toEqual({yaw:0, distance:1});
   expect(bikeFollowAngle(0, 0, 0, 9, 36, yaw => yaw > 0 ? 7 : 1)).toEqual({yaw:.12, distance:7});
 });
+
+test('script zoom overrides local settings until released',async()=>{
+ const {cameraNominalDistance,vehicleCameraDistance}=await import('../src/render/cameraSettings');
+ expect(cameraNominalDistance('far',.25)).toBe(.25);
+ expect(cameraNominalDistance('far')).toBe(3.6);
+ expect(vehicleCameraDistance(18,'near',0)).toBe(18);
+ expect(vehicleCameraDistance(18,'near',-2)).toBe(16);
+ expect(vehicleCameraDistance(18,'near')).toBe(13.5);
+});

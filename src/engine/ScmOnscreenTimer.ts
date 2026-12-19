@@ -1,3 +1,4 @@
+import {wholeFrameMs} from '../core/nativeTimeStep';
 /** COnscreenTimer (OnscreenTimer.cpp), with COnscreenTimerEntry and COnscreenCounterEntry: the mission clock and the
  * four counters CUserDisplay::OnscnTimer holds. Each entry names a script global by its byte offset in ScriptSpace
  * (the commands pass the variable itself, not its value), and reads or writes that variable directly. */
@@ -59,7 +60,8 @@ export class ScmOnscreenTimer {
     if (this.paused) return;
     const clock = this.clock;
     if (clock.varId === 0 || clock.varId + 4 > globals.byteLength) return;
-    const delta = Math.trunc(timeStepMs) >>> 0;
+    if (clock.direction !== TIMER_INCREASE && clock.direction !== TIMER_DECREASE) return;
+    const delta = wholeFrameMs(timeStepMs);
     let value = globals.getInt32(clock.varId, true);
     if (clock.direction === TIMER_INCREASE) { globals.setInt32(clock.varId, (value + delta) | 0, true); return; }
     // int32 -= uint32 wraps the same way in the original.

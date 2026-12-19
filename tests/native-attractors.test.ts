@@ -140,3 +140,15 @@ test('a departing shelter user redirects only the approaching peds to the new ar
  expect(queue.slotOf(1)).toBe(0);
  expect([queue.slotOf(3),queue.slotOf(4)]).toEqual([1,1]);
 });
+
+test('ambient queue registration covers approaches and is revoked immediately on departure',()=>{
+ const queue=new AttractorQueue(stop,()=>.5);
+ const world=Object.assign(Object.create(WorldPedestrians.prototype),{attractorQueues:new Map([[stop.key,queue]])}) as WorldPedestrians;
+ const occupied=(id:number)=>world.registeredAtAttractor({id,attract:{key:stop.key}} as Pedestrian);
+ expect(occupied(1)).toBe(false);
+ queue.register(1);queue.register(2);
+ expect(occupied(2)).toBe(true);
+ queue.arrive(1);queue.depart(1,()=>false);
+ expect(occupied(1)).toBe(false);
+ expect(occupied(2)).toBe(true);
+});

@@ -1,3 +1,4 @@
+import {nativeDelta,squaredLength3D} from '../core/nativeDistance';
 /* CAudioZones (Audio/AudioZones.cpp), pinned gta-reversed 0076f9017b4aeef7433957ac2bd8b6988e9df166: the named boxes
  * and spheres of Audiozon.ipl's `auzo` section, the script's SwitchAudioZone and the per-frame Update that lists the
  * active ones around the camera, which the ambience tracks read (audio/NativeAmbienceTracks.ts). Native coordinates. */
@@ -9,7 +10,12 @@ interface Zone {name:string;id:number;active:boolean}
 interface Box extends Zone {min:V3;max:V3}
 interface Sphere extends Zone {center:V3;radius:number}
 /** CompressedLargeVector: an int16 of the value × 8, truncated. */
-const compress=(v:number)=>Math.trunc(v*8)/8;
+const f=Math.fround;
+const compress=(v:number)=>(Math.trunc(f(v)*8)<<16>>16)/8;
+const snapshot=(p:V3):V3=>[f(p[0]),f(p[1]),f(p[2])];
+function distanceSquared(a:V3,b:V3){
+ return squaredLength3D(nativeDelta(a[0],b[0]),nativeDelta(a[1],b[1]),nativeDelta(a[2],b[2]));
+}
 
 export class NativeAudioZones {
  readonly boxes:Box[]=[];readonly spheres:Sphere[]=[];
@@ -22,7 +28,7 @@ export class NativeAudioZones {
   for(const row of rows){
    const zone={name:row.name.slice(0,7),id:row.id,active:row.active};
    if(row.box&&this.boxes.length<NUM_AUDIO_BOXES)this.boxes.push({...zone,min:row.box.min.map(compress) as unknown as V3,max:row.box.max.map(compress) as unknown as V3});
-   else if(row.sphere&&this.spheres.length<NUM_AUDIO_SPHERES)this.spheres.push({...zone,center:row.sphere.center,radius:row.sphere.radius});
+   else if(row.sphere&&this.spheres.length<NUM_AUDIO_SPHERES)this.spheres.push({...zone,center:snapshot(row.sphere.center),radius:f(row.sphere.radius)});
   }
  }
  /** CAudioZones::SwitchAudioZone (0x508320): every sphere and box of that name, compared without case. */
@@ -33,15 +39,17 @@ export class NativeAudioZones {
  /** CAudioZones::Update (0x5083C0): at most every 16th frame (frame % 16 == 6) unless forced or the point has moved
   * 20 units; up to ten active spheres the point is within and ten active boxes it is inside. */
  update(force:boolean,point:V3,frame:number){
-  if(!force&&frame%16!==6&&Math.hypot(point[0]-this.last[0],point[1]-this.last[1],point[2]-this.last[2])<20)return;
-  this.last=[...point];this.activeSpheres=[];this.activeBoxes=[];
+  if(!force&&frame%16!==6&&f(Math.sqrt(distanceSquared(point,this.last)))<20)return;
+  this.last=snapshot(point);this.activeSpheres=[];this.activeBoxes=[];
   for(const [i,s] of this.spheres.entries()){
    if(this.activeSpheres.length>=MAX_ACTIVE_AUDIO_ZONES)break;
-   if(s.active&&(point[0]-s.center[0])**2+(point[1]-s.center[1])**2+(point[2]-s.center[2])**2<=s.radius**2)this.activeSpheres.push(i);
+   if(s.active&&distanceSquared(this.last,s.center)<=f(s.radius*s.radius))this.activeSpheres.push(i);
   }
-  for(const [i,b] of this.boxes.entries()){
-   if(this.activeBoxes.length>=MAX_ACTIVE_AUDIO_ZONES)break;
-   if(b.active&&[0,1,2].every(k=>point[k]>=b.min[k]&&point[k]<=b.max[k]))this.activeBoxes.push(i);
+  const [x,y,z]=this.last;
+  for(let i=0;i<this.boxes.length&&this.activeBoxes.length<MAX_ACTIVE_AUDIO_ZONES;i++){
+   const b=this.boxes[i];
+   if(!b.active)continue;
+   if(x>=b.min[0]&&x<=b.max[0]&&y>=b.min[1]&&y<=b.max[1]&&z>=b.min[2]&&z<=b.max[2])this.activeBoxes.push(i);
   }
  }
  /** The audio zone ids around the point at the last update, spheres first. */

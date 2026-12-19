@@ -75,3 +75,14 @@ describe('the pad a script reads',()=>{
   expect(game.pads.mouseMoved).toEqual({x:3,y:-4});
  });
 });
+
+test('shake duration and intensity use the signed short and unsigned byte fields',()=>{
+ const pads=new ScmPads(),heard:number[][]=[];
+ pads.onShake=(_,time,hz)=>heard.push([time,hz]);
+ pads.startShake(0,65536+120,257,0,20);
+ pads.startShakeDistance(0,500,256,0);
+ expect(heard).toEqual([[120,1]]);
+ expect(pads.shake[0].duration).toBe(0);
+ pads.startShakeDistance(0,32768,128,0);
+ expect(pads.shake[0].duration).toBe(0);
+});

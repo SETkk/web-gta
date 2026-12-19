@@ -607,8 +607,8 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   }
  }
  if(crash1&&r.game.currentArea===5&&crashLocal(34)>=4&&crashLocal(34)<=6&&world.pedHasWeapon(1,42)){
-  const fireSlots=new Map([163,164,165,166].map(crashLocal).filter(handle=>handle>0).map(handle=>[handle&0xffff,handle>>>16]));
-  const currentFire=(key:number)=>{const fire=r.game.fires.fires[key];return fire?.active&&fire.referenceIndex===fireSlots.get(key);};
+  const fireHandles=new Set([163,164,165,166].map(crashLocal));
+  const currentFire=(key:number)=>fireHandles.has(key)&&r.game.fires.exists(key);
   const routeFires=(m.scriptFires() as {key:number;position:Point}[]).filter(({key,position})=>
    currentFire(key)&&Math.abs(position.z-me.z)<3&&distance(position)<8&&clearLine({...me,z:me.z+.5},position));
   const fire=nearest(routeFires);

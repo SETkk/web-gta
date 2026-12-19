@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import {Quaternion,Vector3,type Matrix4} from 'three';
+import {ANIM_GROUP} from '../assets/vehicleAnimGroups';
 import {npcShotEnd} from './npcGun';
 import {bulletTyreHit,pushShotVehicle} from '../weapons/bulletVehicle';
 import type {SeatedShot} from '../vehicle/nativeDieInCar';
@@ -15,7 +16,7 @@ type DriveByEntityState={position:Vec3;health:number;rayRangeMultiplier?:1|3;tar
 export type DriveByTarget={kind:'point';x:number;y:number;z:number}|DriveByEntityTarget
  /** A threat the group picked (a street ped, a rider in another car): its feet where it is now, renderer coordinates. */
  |{kind:'live';position:()=>{x:number;y:number;z:number}|undefined};
-type DriveByShooter=NpcBulletShooter&{accuracy?:number};
+type DriveByShooter=NpcBulletShooter&{accuracy?:number;health?:number;seat?:'driver'|number};
 type DriveBySide='left'|'right';
 type DriveByFace=DriveBySide|'front'|'back';
 const pillionClips=['pass_driveby_fwd','pass_driveby_lhs','pass_driveby_bwd','pass_driveby_rhs'] as const;
@@ -144,13 +145,21 @@ function stepDriveByBurst(gun:DriveByGun,clip:number,frequency:number,reloadSeco
  return true;
 }
 /** One frame of the drive-by from `car`. */
+/** CVehicle::CanPedLeanOut. Script rider indices start at zero for the front passenger. */
+function canLeanOut(car:WorldCar|WorldBike,seat:DriveByShooter['seat']){
+ const group=car.assets?.handling?.values?.animationGroup;
+ if(group===ANIM_GROUP.van)return seat==='driver'||seat===0;
+ if(group>=ANIM_GROUP.rustler&&group<=ANIM_GROUP.kart)return false;
+ return true;
+}
 export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:NativeWeaponInfo,reloadSeconds:number,dt:number,world:ScriptDriveByWorld,shooter?:DriveByShooter,weapon?:{ammo:number}){
  d.seconds+=dt;
  if(d.shotAge!==undefined)d.shotAge+=dt;
  d.shotThisStep=false;
  if(d.finished)return;
  const body=car.car.body;
- if(car.disposed||!body.isValid()){
+ // CTaskSimpleGangDriveBy::ProcessPed ends the task before target resolution or burst timing.
+ if(info.fire!=='instant'||(shooter?.health??100)<1||car.disposed||!body.isValid()||!canLeanOut(car,shooter?.seat)){
   d.firing=false;
   d.finished=true;
   return;

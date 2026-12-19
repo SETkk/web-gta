@@ -48,8 +48,15 @@ export class WorldTrain {
  private playbackVehicle?:CarRecordingVehicle;
  get missionCar(){return this.carriage.missionTrain;}
  set missionCar(mission:boolean){this.carriage.missionTrain=mission;}
- /** No one rides the clone's trains: the strike rules read the striker as driverless. */
- readonly occupied=false;readonly train=true;
+ occupied=false;readonly train=true;
+ get name(){return this.asset.vehicle.gameName;}
+ /** Transfer the velocity of the rail body to the collision solver on derailment. */
+ derail(){
+  const c=this.carriage;if(c.notOnARailRoad)return;
+  c.notOnARailRoad=true;
+  this.body.setBodyType(RAPIER.RigidBodyType.Dynamic,true);
+  this.body.setLinvel({x:c.moveSpeed[0]*50,y:c.moveSpeed[2]*50,z:-c.moveSpeed[1]*50},true);
+ }
  private nativeBodyCache?:{mass:number;turnMass:number;boundsMin:{x:number;y:number;z:number};boundsMax:{x:number;y:number;z:number}};
  /** Handling mass and turn mass with the collision model's bounds (native units), as WorldCar gives the strike rules. */
  get nativeBody(){if(!this.nativeBodyCache){const b=this.asset.collision!.bounds,h=this.asset.handling.values;this.nativeBodyCache={mass:h.mass,turnMass:h.turnMass,boundsMin:{x:b.min[0],y:b.min[1],z:b.min[2]},boundsMax:{x:b.max[0],y:b.max[1],z:b.max[2]}};}return this.nativeBodyCache;}
@@ -92,6 +99,7 @@ export class WorldTrain {
  }
  /** The carriage's matrix, native, onto the body: at once the first time, and as the next kinematic step after. */
  applyPose(now=false){
+  if(this.carriage.notOnARailRoad)return;
   if(!now){
    if(this.frozen){syncFrozenVehicle(this.body,true);return;}
    if(usesRecordingMotion(this.body,this.recordingSlot))return;

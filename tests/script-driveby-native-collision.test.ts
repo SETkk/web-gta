@@ -349,3 +349,23 @@ test.each([true,false])('all-direction fire tracks the target around both window
   }
  }finally{sim.dispose();}
 });
+
+test('invalid drive-by shooters finish before resolving a target',()=>{
+ const entityTarget=vi.fn(()=>undefined);
+ const step=(group:number,seat:number|'driver',health=100,weapon=info)=>{
+  const car={car:{body:{isValid:()=>true}},assets:{handling:{values:{animationGroup:group}}}} as any;
+  const task=newScriptDriveBy({kind:'ped',handle:1,offset:{x:0,y:0,z:0}},40,100,true);
+  task.firing=true;
+  stepScriptDriveBy(task,car,weapon,1,1/30,{entityTarget} as any,{seat,health});
+  return task;
+ };
+ for(const group of [14,15,16,17,18])expect(step(group,0)).toMatchObject({finished:true,firing:false});
+ expect(step(13,1).finished).toBe(true);
+ expect(step(0,0,.99).finished).toBe(true);
+ expect(step(0,0,100,{...info,fire:'melee'}).finished).toBe(true);
+ expect(entityTarget).not.toHaveBeenCalled();
+ expect(step(13,'driver').finished).toBe(false);
+ expect(step(13,0,1).finished).toBe(false);
+ expect(step(0,2).finished).toBe(false);
+ expect(entityTarget).toHaveBeenCalledTimes(3);
+});

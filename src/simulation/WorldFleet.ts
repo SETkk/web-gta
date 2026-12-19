@@ -39,7 +39,7 @@ import { trafficDriverBudget, clampBudget } from '../world/popcycle';
 import type {WorldCarGenerator} from '../assets/worldCarGenerators';
 import {WorldTrain,trainCarriageModel} from './WorldTrain';
 import {TRAIN_TYPES,TRAIN_TRACK_FILES,readTrainTrack,stationDistances,type TrainTrack} from './nativeTrainTracks';
-import {createAmbientTrain,createMissionTrain,nextStation,setTrainCruiseSpeed,setTrainSpeed,skipTrainToAllowedStation,trainStationControl,type NativeTrainCarriage,type TrainLighting} from './nativeTrain';
+import {trainCurveDerails,type TrainControls,createAmbientTrain,createMissionTrain,nextStation,setTrainCruiseSpeed,setTrainSpeed,skipTrainToAllowedStation,trainStationControl,type NativeTrainCarriage,type TrainLighting} from './nativeTrain';
 import {NativeTrainPopulation,type AmbientTrainPlan} from './nativeTrainPopulation';
 import {RailGroundQuery,type RailGroundSources} from './railGroundQuery';
 import {nativeDayNightBalance} from '../world/nativeDayNight';
@@ -265,6 +265,8 @@ export class WorldFleet {
     races:live?.popRaces??stored?.races};
   }
   populationGangStrengths(){return this.currentZone?.gangStrength;}
+  /** GET_CURRENT_POPULATION_ZONE_TYPE reads CPopCycle's sample, even if the live roster changes. */
+  populationZoneType(){return this.currentZone?.populationType??0;}
   populationZoneIndex(){return this.populationZone?.zoneInfoIndex;}
   private livePopulationType(){return this.currentZone?.livePopulationType??this.currentZone?.populationType;}
   /** Native-coordinate WATER.DAT height query shared with spawned aircraft. */
@@ -1576,7 +1578,53 @@ export class WorldFleet {
  /** The browser's carriage for a CTrain. */
  trainFor(carriage:NativeTrainCarriage|undefined){return carriage&&this.trainOf.get(carriage);}
  /** CTrain::ProcessControl for every carriage, each train from its engine back, then the bodies to their places. */
- stepTrains(timeStep:number,nowMs:number,cityUnlocked:number){
+ occupiedTrain?:WorldTrain;
+ /** Host entry uses the side of the leading carriage while it is nearly stopped. */
+ boardTrain(train?:WorldTrain){
+  if(this.occupiedTrain)return false;
+  const p=this.sim.player.position;
+  if(!train){
+   let nearest=Infinity;
+   for(const t of this.trains){
+    if(!t.carriage.isFront||t.carriage.notOnARailRoad||t.frozen||Math.abs(t.carriage.speed)>.04||t.recordingSlot>=0)continue;
+    const c=t.carriage,dx=p.x-c.position[0],dy=-p.z-c.position[1];
+    const side=Math.abs(dx*c.right[0]+dy*c.right[1]),along=Math.abs(dx*c.forward[0]+dy*c.forward[1]);
+    const distance=dx*dx+dy*dy;
+    if(Math.abs(p.y-c.position[2])<=4&&side<=t.nativeBody.boundsMax.x+2&&along<=c.model.boxLength/2&&distance<nearest){
+     train=t;nearest=distance;
+    }
+   }
+  }
+  if(!train||train.disposed||!train.carriage.isFront||train.carriage.notOnARailRoad||!this.trains.has(train))return false;
+  train.occupied=true;this.occupiedTrain=train;
+  this.sim.setCrouched(false);this.sim.playerCollider.setEnabled(false);this.sim.cameraExcludedBody=train.body;
+  this.syncTrainDriver(true);return true;
+ }
+ syncTrainDriver(initial=false){
+  const train=this.occupiedTrain;if(!train)return;
+  const p=this.sim.player,t=train.body.translation();
+  p.previous={...(initial?t:p.position)};p.position={...t};p.heading=train.heading();
+  p.moveBlend=0;p.speed=p.verticalSpeed=0;p.jumpMomentum={x:0,z:0};
+  this.sim.playerBody.setTranslation(t,true);this.sim.playerBody.setNextKinematicTranslation(t);
+ }
+ leaveTrain(at?:{x:number;y:number;z:number}){
+  const train=this.occupiedTrain;if(!train)return;
+  const pos=train.body.translation(),right=train.carriage.right,offset=train.nativeBody.boundsMax.x+1;
+  const foot=at??{x:pos.x+right[0]*offset,y:pos.y+train.nativeBody.boundsMin.z+.3,z:pos.z-right[1]*offset};
+  this.occupiedTrain=undefined;train.occupied=false;
+  this.sim.cameraExcludedBody=undefined;this.sim.playerCollider.setEnabled(true);
+  const p=this.sim.player;p.position={...foot};p.previous={...foot};p.speed=p.verticalSpeed=0;p.grounded=false;
+  const center={...foot,y:foot.y+.9};
+  this.sim.playerBody.setTranslation(center,true);this.sim.playerBody.setNextKinematicTranslation(center);
+ }
+ private trainInTunnel(engine:NativeTrainCarriage){
+  for(let c:NativeTrainCarriage|undefined=engine;c;c=c.next){
+   const [x,y,z]=c.position;
+   if(this.sim.world.castRay(new RAPIER.Ray({x,y:z,z:-y},{x:0,y:1,z:0}),100,true,RAPIER.QueryFilterFlags.ONLY_FIXED))return true;
+  }
+  return false;
+ }
+ stepTrains(timeStep:number,nowMs:number,cityUnlocked:number,controls?:TrainControls){
   this.trainCollisionWindows.length=0;
   const tracks=this.loadedTracks;if(!tracks||!this.trains.size)return;
   const lighting=this.beginTrainLightingStep();
@@ -1584,7 +1632,16 @@ export class WorldFleet {
    if(!t.carriage.isFront&&t.carriage.prev)continue;
    for(let c:NativeTrainCarriage|undefined=t.carriage;c;c=c.next){
     const train=this.trainOf.get(c);if(!train)continue;
-    if(!train.frozen)c.processControl(tracks,timeStep,nowMs,cityUnlocked,this.stationDist,lighting);
+    if(c.notOnARailRoad){
+     const pos=train.body.translation(),v=train.body.linvel();
+     c.position=[pos.x,-pos.z,pos.y];c.moveSpeed=[v.x/50,-v.z/50,v.y/50];continue;
+    }
+    const previousNode=c.nodeIndex;
+    if(!train.frozen)c.processControl(tracks,timeStep,nowMs,cityUnlocked,this.stationDist,lighting,train.occupied?controls:undefined);
+    if(!train.frozen&&train.occupied&&trainCurveDerails(tracks[c.trackId].nodes,previousNode,c.speed)&&!this.trainInTunnel(c)){
+     for(let car:NativeTrainCarriage|undefined=c;car;car=car.next)this.trainOf.get(car)?.derail();
+     break;
+    }
     train.applyPose();
     if(!c.isFront&&!c.isLast)continue;
     // MarkSurroundingEntitiesForCollisionWithTrain scans around the predicted nose of each end carriage.
@@ -1604,6 +1661,7 @@ export class WorldFleet {
  }
  /** A carriage leaves the world (CWorld::Remove and delete); its neighbours let go of it. */
  removeTrainCarriage(train:WorldTrain){
+  if(this.occupiedTrain===train)this.leaveTrain();
   const c=train.carriage;
   if(c.prev)c.prev.next=undefined;
   if(c.next){c.next.prev=undefined;}
@@ -1613,12 +1671,18 @@ export class WorldFleet {
  removeMissionTrain(train:WorldTrain){
   for(let c:NativeTrainCarriage|undefined=train.carriage;c;){const next:NativeTrainCarriage|undefined=c.next;const t=this.trainOf.get(c);if(t)this.removeTrainCarriage(t);c=next;}
  }
- /** RemoveMissionTrains: every mission train's carriages (the player's own vehicle aside, which is no train here). */
- removeMissionTrains(){for(const t of [...this.trains])if(t.carriage.missionTrain)this.removeTrainCarriage(t);}
+ /** RemoveMissionTrains: every mission train's carriages (except the player's carriage). */
+ removeMissionTrains(){for(const t of [...this.trains])if(!t.occupied&&t.carriage.missionTrain)this.removeTrainCarriage(t);}
  /** ReleaseOneMissionTrain and ReleaseMissionTrains: the carriages stop being the mission's. */
  releaseMissionTrain(train:WorldTrain){for(let c:NativeTrainCarriage|undefined=train.carriage;c;c=c.next)c.missionTrain=false;}
- releaseMissionTrains(){for(const t of this.trains)t.carriage.missionTrain=false;}
- /** RemoveAllTrains: every train the world holds. The browser has no train boarding yet. */
- removeAllTrains(){for(const t of [...this.trains])this.removeTrainCarriage(t);}
+ releaseMissionTrains(){for(const t of this.trains)if(!t.occupied)t.carriage.missionTrain=false;}
+ /** CTrain::RemoveAllTrains protects every carriage connected to the player. */
+ removeAllTrains(){
+  const keep=new Set<NativeTrainCarriage>();
+  const player=this.occupiedTrain?.carriage;
+  for(let c=player;c;c=c.prev)keep.add(c);
+  for(let c=player?.next;c;c=c.next)keep.add(c);
+  for(const t of [...this.trains])if(!keep.has(t.carriage))this.removeTrainCarriage(t);
+ }
  dispose(){this.setRemoteVehicle(undefined);this.disposed=true;for(const train of this.trains)train.dispose();this.trains.clear();for(const plane of this.planes)plane.dispose();this.planes.clear();for(const boat of this.boats)boat.dispose();this.boats.clear();for(const bike of this.bikes)bike.dispose();this.bikes.clear();for(const car of this.cars)car.dispose();this.cars.clear();this.generated.clear();this.catalog=undefined;}
 }

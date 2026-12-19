@@ -15,8 +15,9 @@ test('a gang party stares at the player who walks up to its leader',async({page}
   let ambient=.9;crowd.hangoutRandom=()=>ambient;
   const threats:number[]=[];crowd.onThreat=(ped:any)=>threats.push(ped.id);
   try{
-   for(let i=0;i<400&&!crowd.people.some((p:any)=>p.hangout);i++){crowd.update(i*1600);await new Promise(r=>setTimeout(r,20));}
-   const leader=crowd.people.find((p:any)=>p.hangout);if(!leader)throw new Error('no party');
+   const fixture='/tests/fixtures/gang-party.ts';
+   const {spawnStandingParty}=await import(/* @vite-ignore */ fixture);
+   const {leader}=await spawnStandingParty(crowd,sim);
    const members=leader.party.members as any[];
    // A party under three members starts by walking off; the stare belongs to a standing one.
    leader.hangout={phase:'stand',time:1e6};
@@ -60,4 +61,35 @@ test('a gang party stares at the player who walks up to its leader',async({page}
  // The gang's abuse line goes out once per member as the stare starts.
  expect(result.threats).toBe(result.size);
  expect(result.afterTimeout).toBe(0);expect(result.away).toBe(0);
+});
+
+test('a mixed party assigns the shooter and moves the other two members into cover',async({page})=>{
+ await page.goto('/models.html');
+ const result=await page.evaluate(async()=>{
+  const [{WorldPedestrians},{Simulation},{THREE,RAPIER},{spawnStandingParty},{EVENT,RELATIONSHIP},{WantedSystem}]=await Promise.all([
+   '/src/simulation/WorldPedestrians.ts','/src/simulation/Simulation.ts','/tests/fixtures/native-render-dependencies.ts',
+   '/tests/fixtures/gang-party.ts','/src/ped/nativeDecisionMaker.ts','/src/simulation/WantedSystem.ts',
+  ].map(p=>import(/* @vite-ignore */ p)));
+  await RAPIER.init();
+  const sim=new Simulation();
+  sim.world.createCollider(RAPIER.ColliderDesc.cuboid(300,.5,300).setTranslation(2490,12,1680));
+  sim.respawn={x:2450,y:12.55,z:1720};sim.resetPlayer();sim.world.step();sim.player.grounded=true;
+  const crowd=new WorldPedestrians(sim,new THREE.Scene(),new URL('/play/world/',location.href).href,()=>undefined,new WantedSystem());
+  crowd.canSpawn=()=>true;crowd.gangWeaponRandom=()=>.9;crowd.gangScanRandom=()=>.9;crowd.hangoutRandom=()=>.9;
+  try{
+   const {leader,catalog}=await spawnStandingParty(crowd,sim);
+   const others=leader.party.members.filter((p:any)=>p!==leader);
+   crowd.giveWeapon(leader,22,50);await catalog.armedWith(22,false,1);
+   if(!leader.weapon)throw new Error('Leader failed to equip the pistol');
+   const before=others.map((m:any)=>({...m.actor.player.position}));
+   const accepted=crowd.informPartyEvent(leader,EVENT.shotFired,RELATIONSHIP.player,undefined,true);
+   for(let i=0;i<30;i++){
+    crowd.beforeStep(1/60,[]);sim.world.step();crowd.afterStep();
+    for(const m of leader.party.members)m.view.update(m.actor,1);
+   }
+   return {accepted,attacks:leader.retaliate>0,cover:others.filter((m:any)=>m.partyCover?.ally===leader&&m.retaliate===0).length,
+    moved:others.some((m:any,i:number)=>Math.hypot(m.actor.player.position.x-before[i].x,m.actor.player.position.z-before[i].z)>.1)};
+  }finally{crowd.dispose();sim.dispose();}
+ });
+ expect(result).toEqual({accepted:true,attacks:true,cover:2,moved:true});
 });
