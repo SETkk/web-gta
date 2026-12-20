@@ -1,4 +1,4 @@
-# San Andreas browser game
+#  San Andreas browser game
 
 A single-player browser game. Start the campaign or continue from a saved checkpoint. [Play on GitHub Pages](https://sir-teo.github.io/web-gta/)
 
