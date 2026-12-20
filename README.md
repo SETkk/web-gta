@@ -2,6 +2,8 @@
 
 A single-player browser game. Start the campaign or continue from a saved checkpoint. [Play on GitHub Pages](https://sir-teo.github.io/web-gta/)
 
+**Collaborators welcome!** [Join Teo’s Browser Games on Discord](https://discord.gg/zAMzkMEWF6), then head to [#web-gta](https://discord.com/channels/1584071860339871786/1584071861824659570) to playtest missions, report bugs, or help improve the controls.
+
 ## Play
 
 | Action | Keyboard and mouse |
