@@ -51,3 +51,12 @@ test('the player jumping through the flames is not lit; standing in them he is',
   (WeaponSystem.prototype as any).setPedsOnFire.call(Object.assign(self,{sim:sim(true)}),{x:0,y:0,z:0},6);
   expect(lit).toEqual(['player']);
 });
+
+test('NPC flames keep the shooter on ped and vehicle fires and give the player no crime',()=>{
+ const {self,crimes}=system(true),creators:unknown[]=[],at={x:0,y:0,z:0};
+ self.fires.startFireOn=(...args:unknown[])=>{creators.push(args[5]);return {};};
+ self.burnableVehicles=()=>[{v:{},body:{translation:()=>at}}];
+ self.ignitePed(6,at,100,false,false,23);
+ self.setCarsOnFire(at,4,23);
+ expect(creators).toEqual([23,23]);expect(crimes).toEqual([]);
+});

@@ -1567,7 +1567,7 @@ export class WorldPedestrians {
     const proofed=hit?.weapon===WEAPON.drowning?false:hit?.weapon===WEAPON.fall?!!p.proofs?.collision:pedProofedAgainst(p,kind);
     if(!ignoreProofs&&proofed)return false;
     const piece=hit?.piece??this.hitPiece(p,hit?.point);
-    if(kind==='bullet'&&hit?.byPlayer===false&&!npcDamageReaches(p,{},hit.weapon??WEAPON.pistol,true,piece))return false;
+    if(hit?.byPlayer===false&&!npcDamageReaches(p,{},hit.weapon??(kind==='explosion'?WEAPON.explosion:WEAPON.pistol),kind==='bullet',piece))return false;
     if(kind==='bullet'&&bulletProofVestStops(p,hit?.weapon,piece))return false;
     this.noteEvent(p,EVENT.damage);
     // CPed::m_pLastEntityDamage: the player, unless nobody did it (`noSource`: drowning or a fall)
@@ -2003,7 +2003,7 @@ export class WorldPedestrians {
   // bNeverEverTargetThisPed keeps a ped out of the lock-on the weapon system draws its targets from.
   /** Living peds for the weapons; `all` keeps those SET_CHAR_NEVER_TARGETTED hides from targeting. */
   targets(all=false,point:'body'|'torso'='body'){
-   return this.people.filter(p=>p.health>0&&(all||!p.neverTargeted)).map(p=>{
+   return this.people.filter(p=>p.health>0&&!p.outsideArea&&p.body.isEnabled?.()!==false&&(all||!p.neverTargeted)).map(p=>{
     // BONE_SPINE1 is the centre of a torso sphere in AnimatePedColModelSkinned.
     const torso=point==='torso'&&p.view.hasHitSpheres?p.view.bonePosition(3):undefined;
     return {handle:p.collider.handle,id:p.id,fireProof:!!p.proofs?.fire,position:{...(torso??p.body.translation())},inAir:!!p.air||p.landing!==undefined,officer:pedTypeInfo(p).officer,armed:!!p.weapon,attacking:p.retaliate>0,down:p.down>0,noCriticalHits:!!p.noCriticalHits,crew:p.follow};

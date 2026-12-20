@@ -103,6 +103,9 @@ describe('the decision makers a script loads',()=>{
   expect(game.decisionMakers.get(second)).toMatchObject({type:4,file:'m_steal.ped'});
   // The slot's reference index has moved on: the old handle names nothing.
   expect(second).not.toBe(first);expect(game.decisionMakers.actualIndex(first)).toBe(-1);
+  expect(game.decisionMakers.get(first)).toBeUndefined();
+  game.decisionMakers.remove(first);
+  expect(game.decisionMakers.get(second)?.type).toBe(4);
  });
 
  test('the table holds ten of its own beyond the built-in ones and refuses an eleventh',()=>{

@@ -83,3 +83,16 @@ describe('script vehicle streaming',()=>{
   expect(model.retain).toHaveBeenCalledTimes(2);
  });
 });
+
+it('retries terminal failures on a blocking flush or polling pause, never on a background tick',async()=>{
+ const {models,model}=setup();
+ model.retain.mockRejectedValueOnce(Error('missing')).mockRejectedValueOnce(Error('invalid'));
+ models.request(model);
+ await expect(models.flushRequested()).rejects.toThrow('missing');
+ models.service(60000);
+ expect(models.pending).toBe(false);
+ await expect(models.retryFailed(481)).rejects.toThrow('invalid');
+ await models.flushRequested();
+ expect(models.ready(481)).toBe(true);
+ expect(model.retain).toHaveBeenCalledTimes(3);
+});

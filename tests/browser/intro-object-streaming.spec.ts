@@ -80,3 +80,30 @@ test('the opening waits for the requested scenery before playing the third scene
  await expect(notice).toBeHidden();
  await page.screenshot({path:info.outputPath('scene.png')});
 });
+
+test('a failed model poll pauses once and Resume reissues the failed read',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).tap();
+ await endStoryMission(page);
+ const id=await page.evaluate(async()=>{
+  const g=(window as any).__game,r=g.missionForProfiling().runtime,id=12345;
+  g.readAttempts=0;
+  r.game.modelRequests.request({id,retain:async()=>{if(++g.readAttempts<3)throw Error('missing');},release(){}});
+  await r.game.modelRequests.flushRequested().catch(()=>{});
+  return id;
+ });
+ const poll=()=>page.evaluate(id=>{
+  const g=(window as any).__game,r=g.missionForProfiling().runtime;
+  try{return r.world.hasModelLoaded(id);}catch(e){return 'waiting';}
+ },id);
+ expect(await poll()).toBe('waiting');
+ const resume=page.getByRole('button',{name:'Resume game',exact:true});
+ await expect(resume).toBeVisible();
+ await expect(page.locator('.menu-message')).toContainText('Resume to retry');
+ expect(await page.evaluate(()=>(window as any).__game.readAttempts)).toBe(2);
+ await resume.tap();
+ expect(await poll()).toBe('waiting');
+ await expect.poll(poll).toBe(true);
+ expect(await page.evaluate(()=>(window as any).__game.readAttempts)).toBe(3);
+});

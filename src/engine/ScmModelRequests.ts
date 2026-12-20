@@ -31,7 +31,7 @@ export class ScmModelRequests {
   this.read(request);
  }
  private read(request:Request){
-  request.retryAt=undefined;
+  request.retryAt=undefined;request.error=undefined;
   request.reading=Promise.resolve().then(()=>{
    if(this.requests.get(request.model.id)===request)return request.model.retain(request);
   }).then(()=>{request.ready=true;},error=>{
@@ -68,15 +68,26 @@ export class ScmModelRequests {
    if(request.retryAt!==undefined&&request.retryAt<=nowMs&&!request.reading)this.read(request);
   }
  }
+ /** A terminal read has no background retry. Block the polling opcode on
+  * one fresh attempt so a second failure reaches the host's Resume prompt. */
+ retryFailed(id:number,canSuspend=true){
+  const request=this.requests.get(id);
+  if(!request||request.ready||request.reading||request.retryAt!==undefined)return;
+  if(!canSuspend)throw request.error??new Error('Failed to load model '+id);
+  return this.flush(id,request);
+ }
+ private flush(id:number,request:Request){
+  if(!request.reading)this.read(request);
+  return Promise.resolve(request.reading).then(()=>{
+   if(this.requests.get(id)===request&&!request.ready)throw request.error;
+  });
+ }
  /** LOAD_ALL_MODELS_NOW and Resume cannot wait for a game-time retry deadline. */
  flushRequested(){
   const reads:Promise<void>[]=[];
   for(const [id,request] of this.requests){
    if(request.ready)continue;
-   if(!request.reading&&request.retryAt!==undefined)this.read(request);
-   reads.push(Promise.resolve(request.reading).then(()=>{
-    if(this.requests.get(id)===request&&!request.ready)throw request.error;
-   }));
+   reads.push(this.flush(id,request));
   }
   if(reads.length)return Promise.all(reads).then(()=>{});
  }

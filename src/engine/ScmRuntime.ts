@@ -8,6 +8,19 @@ import {ScmGameState} from './ScmGameState';
 import {ScmThread,type ScmWorldCommands} from './ScmThread';
 import {UnsupportedScmCommand,type MissingWorldAdapter} from './scmErrors';
 
+// CTheScripts::Save / Load (0x5D4C40). Only MAIN offsets are portable across
+// sessions. The archive supplies the immutable chunk header and executable bytes.
+const layouts=new WeakMap<Uint8Array,{id:string;size:number;instructions:Set<number>;streams:number}>();
+function layout(file:Uint8Array){
+ const cached=layouts.get(file);if(cached)return cached;
+ const h=readScmHeader(file);
+ let checksum=2166136261;
+ for(const byte of file)checksum=Math.imul(checksum^byte,16777619);
+ const result={id:[h.build,file.length,checksum>>>0].join('-'),size:h.globalBytes,streams:h.streamed.length,
+  instructions:new Set(decodeScmInstructions(file,h.entry,h.mainSize).map(i=>i.offset))};
+ layouts.set(file,result);return result;
+}
+
 /** CTheScripts::MAIN_SCRIPT_SIZE and MISSION_SCRIPT_SIZE: ScriptSpace holds
  * MAIN.SCM in its lower part and the current mission block above it. */
 export const MAIN_SCRIPT_SIZE=200000,MISSION_SCRIPT_SIZE=69000,SCRIPT_SPACE_SIZE=MAIN_SCRIPT_SIZE+MISSION_SCRIPT_SIZE;
@@ -51,6 +64,11 @@ export class ScmRuntime {
   return {runtime,header};
  }
  /** Original archive for matching saved instruction offsets to this build. */
+ checkpointLayout(){
+  const file=this.scriptArchive;
+  requireAsset(file,'Script archive unavailable.');
+  return layout(file);
+ }
  get scriptArchive(){return this.missionSource?.file;}
  /** CTheScripts::Load prepends saved slots from tail to head. Validate the complete
   * slot list before releasing startup scripts or their resource references. */

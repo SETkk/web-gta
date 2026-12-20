@@ -55,6 +55,7 @@ export class WorldTrain {
   const c=this.carriage;if(c.notOnARailRoad)return;
   c.notOnARailRoad=true;
   this.body.setBodyType(RAPIER.RigidBodyType.Dynamic,true);
+  this.body.setGravityScale(1,true);
   this.body.setLinvel({x:c.moveSpeed[0]*50,y:c.moveSpeed[2]*50,z:-c.moveSpeed[1]*50},true);
  }
  private nativeBodyCache?:{mass:number;turnMass:number;boundsMin:{x:number;y:number;z:number};boundsMax:{x:number;y:number;z:number}};

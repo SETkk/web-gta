@@ -89,10 +89,8 @@ export class NativeFireManager {
   for(const record of records){
    if(!wanted.has(record.key))continue;
    let fire=this.scripted.get(record.key);
+   const target:FireTarget|undefined=record.player?{kind:'player',key:'player'}:record.target;
    if(!fire){
-    // A script fire on the player (START_CHAR_FIRE) is his fire: it takes the place of one he had, burns him and
-    // follows him.
-    const target:FireTarget|undefined=record.player?{kind:'player',key:'player'}:undefined;
     if(target)this.fireOn(target.key)?.extinguish();
     // The script table has already resolved conflicts between script handles.
     const free=this.free()??this.fires.find(f=>!f.script&&f.firstGeneration);
@@ -101,6 +99,11 @@ export class NativeFireManager {
     Object.assign(free,{active:true,script:true,beingExtinguished:false,firstGeneration:true,target,
      creator:undefined,removalDistance:60,timeToBurn:0});
     free.fxSerial++;this.scripted.set(record.key,free);fire=free;
+   }
+   // An entity may finish streaming after the first sync.
+   if(target?.key!==fire.target?.key||target?.kind!==fire.target?.kind){
+    if(target)this.fireOn(target.key)?.extinguish();
+    fire.target=target;
    }
    fire.position={...record.position};
    // The strength follows the record only when the script's changes: water weakens the fire in between.

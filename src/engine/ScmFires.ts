@@ -23,8 +23,9 @@ export interface ScmFire {
  /** The same for a script fire on a vehicle (START_CAR_FIRE): the vehicle's script handle. */
  vehicle?:number;
 }
-export function scriptFireRecord(fire:ScmFire,index:number,player?:number):ScriptFireRecord{
- return {key:fire.referenceIndex<<16|index,position:{...fire.position},
+export function scriptFireRecord(fire:ScmFire,index:number,player?:number,resolve?:ScmFires['resolveTarget']):ScriptFireRecord{
+ const target=resolve?.(fire);
+ return {...target&&{target},key:fire.referenceIndex<<16|index,position:{...fire.position},
   strength:fire.strength,generations:fire.generationsAllowed,
   ...player!==undefined&&fire.ped===player?{player:true}:{}};
 }
@@ -33,6 +34,7 @@ function initialised():ScmFire{
   position:{x:0,y:0,z:0},referenceIndex:1,timeToBurn:0,strength:1,generationsAllowed:FIRE_DEFAULT_GENERATIONS,removalDistance:FIRE_REMOVAL_DISTANCE};
 }
 export class ScmFires {
+ resolveTarget?:(fire:ScmFire)=>ScriptFireRecord['target'];
  readonly fires:ScmFire[]=Array.from({length:MAX_NUM_FIRES},()=>initialised());
  /** SET_MAX_FIRE_GENERATIONS, which CFireManager::Init starts at 999,999. */
  maxGenerations=MAX_FIRE_GENERATIONS;
@@ -107,7 +109,7 @@ export class ScmFires {
   if(world?.releaseScriptFires){
    const records:ScriptFireRecord[]=[];
    this.fires.forEach((fire,index)=>{
-    if(fire.active&&fire.createdByScript)records.push(scriptFireRecord(fire,index,player));
+    if(fire.active&&fire.createdByScript)records.push(scriptFireRecord(fire,index,player,this.resolveTarget));
    });
    world.releaseScriptFires(records);
    // The live pool owns the released fires and counts them from now on.

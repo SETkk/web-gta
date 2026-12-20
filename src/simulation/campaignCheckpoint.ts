@@ -1,21 +1,10 @@
 import {requireAsset} from '../assets/binary';
-import {decodeScmInstructions,readScmHeader} from '../assets/scm';
 import type {ScmRuntime} from '../engine/ScmRuntime';
 import {NUM_SCRIPT_BRAINS} from '../engine/ScmScriptBrains';
 import {ZONE_GANG_COUNT} from '../engine/ScmZones';
 
-// CTheScripts::Save / Load (0x5D4C40). Only MAIN offsets are portable across
-// sessions. The archive supplies the immutable chunk header and executable bytes.
-const layouts=new WeakMap<Uint8Array,{id:string;size:number;instructions:Set<number>;streams:number}>();
-function layout(file:Uint8Array){
- const cached=layouts.get(file);if(cached)return cached;
- const h=readScmHeader(file);
- let checksum=2166136261;
- for(const byte of file)checksum=Math.imul(checksum^byte,16777619);
- const result={id:[h.build,file.length,checksum>>>0].join('-'),size:h.globalBytes,streams:h.streamed.length,
-  instructions:new Set(decodeScmInstructions(file,h.entry,h.mainSize).map(i=>i.offset))};
- layouts.set(file,result);return result;
-}
+// MAIN records the start of the pending phone delay in game milliseconds.
+const PHONE_START=736,PHONE_PENDING=5652;
 function encode(bytes:Uint8Array){
  let binary='';
  for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
@@ -28,17 +17,20 @@ function decode(text:string,size:number){
  return Uint8Array.from(data,c=>c.charCodeAt(0));
 }
 function snapshot(runtime:ScmRuntime,now:number,gangWars:boolean,nextAttackMs?:number){
- const game=runtime.game,archive=layout(runtime.scriptArchive!);
+ const game=runtime.game,archive=runtime.checkpointLayout();
  const bytes=runtime.scriptSpace.slice(8,8+archive.size);
  // PSAVE1 temporarily owns ONMISSION while the save menu is open.
  if(game.onAMissionFlag)new DataView(bytes.buffer).setInt32(game.onAMissionFlag-8,0,true);
+ const g=new DataView(bytes.buffer);
+ const phoneTimerAge=bytes.length>=PHONE_PENDING-4&&g.getInt32(PHONE_PENDING-8,true)
+  ?(Math.floor(now)-g.getInt32(PHONE_START-8,true))>>>0:undefined;
  const threads=runtime.active.reverse().filter(({thread:t})=>!t.isExternal&&t.externalType===-1).map(({id,thread:t})=>{
   requireAsset(!t.base&&t.scriptSpace===runtime.scriptSpace&&!t.terminated&&!t.thisMustBeTheOnlyMissionRunning,'Cannot save a mission thread.');
   return {id,ip:t.ip,name:t.name,stack:t.stack,locals:encode(new Uint8Array(t.locals.buffer,t.locals.byteOffset,t.locals.byteLength)),
    delay:Math.max(0,t.wakeTime-Math.floor(now)),logical:t.logical,condition:t.condition,skip:t.sceneSkipIp,
    cleanup:t.usesMissionCleanup,death:t.deathArrestEnabled,arrested:t.doneDeathArrest,text:t.isTextBlockOverride};
  });
- return {version:1,archive:archive.id,globals:encode(bytes),threads,flag:game.onAMissionFlag,
+ return {version:1,phoneTimerAge,maximumWantedLevel:game.maximumWantedLevel,archive:archive.id,globals:encode(bytes),threads,flag:game.onAMissionFlag,
   passed:game.missionPassedKey,age:game.missionPassedAge(now),
   floats:Array.from(game.stats.floats),ints:Array.from(game.stats.ints),brains:game.scriptBrains.brains,
   pickups:game.pickups.checkpoint(),radar:game.radar.traces,zones:game.zones.all,gangWars,nextAttackMs};
@@ -53,8 +45,9 @@ const model=(v:number|string)=>typeof v==='string'?label(v):word(v);
 const position=(v:{x:number;y:number;z:number})=>[v.x,v.y,v.z].every(finite);
 function check(ok:unknown):asserts ok{requireAsset(ok,'Invalid campaign checkpoint.');}
 function validate(runtime:ScmRuntime,data:CampaignCheckpoint){
- const file=runtime.scriptArchive;check(file);
- const archive=layout(file),game=runtime.game;
+ const archive=runtime.checkpointLayout(),game=runtime.game;
+ check(data.phoneTimerAge===undefined||int(data.phoneTimerAge,0xffffffff));
+ check(data.maximumWantedLevel===undefined||int(data.maximumWantedLevel,6));
  check(data.version===1&&data.archive===archive.id&&data.flag===game.onAMissionFlag);
  check(data.flag===0||int(data.flag,archive.size+4,8)&&data.flag%4===0);
  const globals=decode(data.globals,archive.size);
@@ -107,6 +100,11 @@ export function restoreCampaign(runtime:ScmRuntime,saved:CampaignCheckpoint,now:
  const data=structuredClone(saved),{globals,locals}=validate(runtime,data),game=runtime.game;
  const threads=runtime.replaceMainThreads(data.threads);
  runtime.scriptSpace.set(globals,8);
+ const g=new DataView(runtime.scriptSpace.buffer,runtime.scriptSpace.byteOffset);
+ // Old saves have no session clock. Restart an outstanding delay on this clock.
+ if(g.getInt32(PHONE_PENDING,true))g.setInt32(PHONE_START,Math.floor(now)-(data.phoneTimerAge??0),true);
+ if(data.maximumWantedLevel!==undefined)game.setMaximumWantedLevel(data.maximumWantedLevel);
+ else if(g.getInt32(5644,true)&&game.maximumWantedLevel<5)game.setMaximumWantedLevel(5);
  threads.forEach((t,i)=>{
   const row=data.threads[i];
   t.name=row.name;t.logical=row.logical;t.condition=row.condition;t.wakeTime=(now+row.delay)>>>0;

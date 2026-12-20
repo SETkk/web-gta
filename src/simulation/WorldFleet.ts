@@ -1580,13 +1580,12 @@ export class WorldFleet {
  /** CTrain::ProcessControl for every carriage, each train from its engine back, then the bodies to their places. */
  occupiedTrain?:WorldTrain;
  /** Host entry uses the side of the leading carriage while it is nearly stopped. */
- boardTrain(train?:WorldTrain){
-  if(this.occupiedTrain)return false;
-  const p=this.sim.player.position;
-  if(!train){
-   let nearest=Infinity;
+ trainForEntry(shown?:WorldTrain){
+   if(this.occupiedTrain)return;
+   const p=this.sim.player.position;
+   let nearest=Infinity,train:WorldTrain|undefined;
    for(const t of this.trains){
-    if(!t.carriage.isFront||t.carriage.notOnARailRoad||t.frozen||Math.abs(t.carriage.speed)>.04||t.recordingSlot>=0)continue;
+    if(shown&&shown!==t||t.disposed||!t.carriage.isFront||t.carriage.notOnARailRoad||t.frozen||Math.abs(t.carriage.speed)>.04||t.recordingSlot>=0)continue;
     const c=t.carriage,dx=p.x-c.position[0],dy=-p.z-c.position[1];
     const side=Math.abs(dx*c.right[0]+dy*c.right[1]),along=Math.abs(dx*c.forward[0]+dy*c.forward[1]);
     const distance=dx*dx+dy*dy;
@@ -1594,8 +1593,10 @@ export class WorldFleet {
      train=t;nearest=distance;
     }
    }
-  }
-  if(!train||train.disposed||!train.carriage.isFront||train.carriage.notOnARailRoad||!this.trains.has(train))return false;
+   return train;
+ }
+ boardTrain(train=this.trainForEntry()){
+  if(this.occupiedTrain||!train||train.disposed||!train.carriage.isFront||train.carriage.notOnARailRoad||!this.trains.has(train))return false;
   train.occupied=true;this.occupiedTrain=train;
   this.sim.setCrouched(false);this.sim.playerCollider.setEnabled(false);this.sim.cameraExcludedBody=train.body;
   this.syncTrainDriver(true);return true;

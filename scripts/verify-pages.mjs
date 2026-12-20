@@ -45,13 +45,19 @@ async function verifyOfflineShell(){
   for(const chunk of ['WorldPedestrians','ScmMission']){
    expect(shellFiles.some(path=>path.split('/').at(-1)?.startsWith(`${chunk}-`)),`Offline shell contains ${chunk}`).toBe(true);
   }
-  // The initial page may have requested its start package before the worker claimed it.
-  await shellPage.reload();
-  const play=shellPage.getByRole('button',{name:'Start Game',exact:true});
-  await expect(play).toBeEnabled({timeout:120000});
+  async function startCampaign(){
+   await shellPage.getByRole('button',{name:'Start Game',exact:true}).click({timeout:120000});
+   await shellPage.getByRole('button',{name:'New Game',exact:true}).click();
+   await shellPage.getByRole('button',{name:'Start new game',exact:true}).click();
+   await expect(shellPage.locator('.menu-backdrop')).toBeHidden();
+   await expect(shellPage.locator('.widescreen-border.top')).toBeVisible({timeout:90000});
+   await expect(shellPage.locator('.screen-fade')).toHaveCSS('opacity','0',{timeout:30000});
+  }
+  // The first offline launch must work without an intervening controlled reload.
+  await startCampaign();
   await context.setOffline(true);
   expect((await shellPage.reload())?.fromServiceWorker()).toBe(true);
-  await expect(play).toBeEnabled({timeout:30000});
+  await startCampaign();
  }finally{releasePack();await context.close();}
 }
 let page;

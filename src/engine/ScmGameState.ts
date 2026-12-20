@@ -422,7 +422,7 @@ export class ScmGameState {
  /** CTheScripts::IntroRectangles and ScriptSprites: the script's own sprites and boxes for this frame. */
  readonly introRectangles=new ScmIntroRectangles();
  /** CTheScripts::Init text flags. */
- addNextMessageToPreviousBriefs=true;displayNonMiniGameHelpMessages=true;miniGameInProgress=false;drawSubtitlesBeforeFade=true;
+ addNextMessageToPreviousBriefs=true;displayNonMiniGameHelpMessages=true;miniGameInProgress=false;miniGameOwner?:object;drawSubtitlesBeforeFade=true;
  /** CHud::bScriptForceDisplayWithCounters (FORCE_BIG_MESSAGE_AND_COUNTER): a big message shows while the on-screen
   * counters are up. The browser's HUD draws both anyway; the flag is kept for the script. */
  forceBigMessageAndCounter=false;

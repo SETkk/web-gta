@@ -33,11 +33,6 @@ export class ScmDecisionMakers {
  private readonly references:number[]=Array(TOTAL_DECISION_MAKERS).fill(1);
  /** The slot a handle names: its low half, as every script thing is addressed. */
  static indexOf(handle:number){return handle&0xffff;}
- private at(handle:number){
-  const index=ScmDecisionMakers.indexOf(handle);
-  requireAsset(Number.isInteger(index)&&index>=0&&index<TOTAL_DECISION_MAKERS,'Decision maker handle out of range.');
-  return this.slots[index];
- }
  /** The name a type reads its decisions from; a type outside the table has none, and the command then loads
   * nothing, which is what the file reader's own warning path comes to. */
  static fileFor(type:number,group:boolean){
@@ -90,11 +85,11 @@ export class ScmDecisionMakers {
   return handle;
  }
  /** What a handle names, or nothing once its slot has been freed. */
- get(handle:number){return this.at(handle);}
+ get(handle:number){return this.atIndex(this.actualIndex(handle));}
  /** The active maker a ped's decision slot refers to. */
  atIndex(index:number){return this.slots[index];}
  /** REMOVE_DECISION_MAKER, and the mission cleanup that frees the ones a mission loaded. */
- remove(handle:number){const index=ScmDecisionMakers.indexOf(handle);if(index<TOTAL_DECISION_MAKERS)this.slots[index]=undefined;}
+ remove(handle:number){const index=this.actualIndex(handle);if(index>=0)this.slots[index]=undefined;}
  cleanUpMissionMakers(){
   for(let index=0;index<TOTAL_DECISION_MAKERS;index++)if(this.slots[index]?.forMission)this.slots[index]=undefined;
  }

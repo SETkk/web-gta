@@ -1,9 +1,10 @@
+import type {FireTarget} from './nativeFire';
 import type {Vec3} from '../core/math';
 import {nativeDistanceSquared2D} from '../core/nativeDistance';
 
 /** The interpreter and live fire pool both expose CFireManager's non-script queries. */
 export interface ScriptFireRecord {
- key:number;position:Vec3;strength:number;generations:number;player?:boolean;
+ key:number;position:Vec3;strength:number;generations:number;player?:boolean;target?:FireTarget;
 }
 export interface FireQueries {
  releaseScriptFires?(records:readonly ScriptFireRecord[]):void;

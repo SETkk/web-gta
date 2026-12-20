@@ -49,3 +49,35 @@ test.each([false,true])('NPC object damage waits until physical hit routing fini
   expect(f.body.isValid()).toBe(false);expect(f.order).toEqual(ready?['audio','surface','route','object']:['audio','route','object']);expect(f.blood).not.toHaveBeenCalled();
  }finally{f.dispose();}
 });
+
+test('damage queries include non-lockable peds and exclude hidden or disabled bodies',()=>{
+ const f=fixture();try{
+  f.ped.neverTargeted=true;
+  expect(f.crowd.targets()).toHaveLength(0);
+  expect(f.crowd.targets(true)).toHaveLength(1);
+  f.ped.outsideArea=true;
+  expect(f.crowd.targets(true)).toHaveLength(0);
+  f.ped.outsideArea=false;f.body.setEnabled(false);
+  expect(f.crowd.targets(true)).toHaveLength(0);
+ }finally{f.dispose();}
+});
+test('tear gas chokes active NPCs without blast reactions and respects fireproofing',()=>{
+ const f=fixture();try{
+  const gas=()=>(f.weapons as any).radial(f.point,6,4,false,true,false);
+  f.ped.neverTargeted=true;
+  f.ped.proofs={fire:true};gas();expect(f.ped.health).toBe(100);
+  f.ped.proofs={explosion:true};f.ped.stagger=0;f.ped.armour=0;
+  f.ped.view.hasReaction=()=>true;f.ped.view.playReaction=vi.fn();
+  gas();
+  expect(f.ped.lastWeaponDamage).toBe(17);
+  expect(f.ped.view.playReaction).toHaveBeenCalledWith('gas_cwr');
+  expect(f.ped.health).toBe(96);
+ }finally{f.dispose();}
+});
+test.each([41,42])('an NPC spray hit with weapon %i respects player-only protection',weapon=>{
+ const f=fixture();try{
+  f.ped.onlyDamagedByPlayer=true;
+  expect(f.crowd.damageCollider(f.collider.handle,1,f.direction,'spray',{weapon,byPlayer:false})).toBe(false);
+  expect(f.ped.health).toBe(100);
+ }finally{f.dispose();}
+});

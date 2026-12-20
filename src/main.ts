@@ -453,8 +453,8 @@ import { showTitleIntro } from './ui/titleIntro';
 import { GAME_FRAME_MS, FixedClock, NATIVE_MAX_FRAME_SECONDS } from './core/FixedClock';
 import { Input } from './input/Input';
 import { GamepadInput } from './input/GamepadInput';
-import { initialSceneWriter, registerShell } from './core/serviceWorker';
-import { storagePanel } from './ui/storagePanel';
+import { cacheFirstVisit, initialSceneWriter, registerShell } from './core/serviceWorker';
+import { storagePanel, optionalStorage } from './ui/storagePanel';
 import { TouchControls, enterWidgetArt, goFullscreen, offerInstall, showHelpIcons, touchSettingsPanel, wantsTouchControls } from './input/TouchControls';
 import { attackWidgetArt } from './input/nativeAttackWidgetArt';
 import { DENSITY_SCALE, SIDE_MISSION_VEHICLES, readTouchSettings, resolutionRatio, saveTouchSettings } from './input/touchSettings';
@@ -549,6 +549,7 @@ const app = document.querySelector<HTMLElement>('#app')!;
 const canvas = document.createElement('canvas'); canvas.className = 'world'; canvas.tabIndex = 0; canvas.setAttribute('aria-label', 'San Andreas game world'); app.append(canvas);
 const gameMenu = document.querySelector<HTMLElement>('#game-menu')!;
 if (import.meta.env.DEV) mountDeveloperMenu(gameMenu);
+cacheFirstVisit(import.meta.env.PROD,import.meta.env.BASE_URL);
 const focusedMenuControl = document.activeElement;
 const hud = new Hud(app, canvas, gameMenu); hud.setMenu(true);
 const vitalStats = new VitalStats(hud.element);
@@ -558,7 +559,8 @@ if (focusedMenuControl instanceof HTMLElement && gameMenu.contains(focusedMenuCo
 // Android's browser offers to install the game; on a touch screen the menu takes the offer (TouchControls.offerInstall).
 if(wantsTouchControls())offerInstall(hud.button('install'));
 // What the game keeps on the device, and a way to clear it, under the Controls page's settings (ui/storagePanel.ts).
-{const storage=storagePanel(navigator.storage,typeof caches==='undefined'?undefined:caches);hud.element.querySelector('.controls-panel')!.append(storage.element);hud.button('controls').addEventListener('click',()=>void storage.refresh());}
+const deviceStorage=optionalStorage(()=>navigator.storage);
+{const storage=storagePanel(deviceStorage,optionalStorage(()=>window.caches));hud.element.querySelector('.controls-panel')!.append(storage.element);hud.button('controls').addEventListener('click',()=>void storage.refresh());}
 let cleanup = () => {};
 class StartupModuleError extends Error {}
 
@@ -640,7 +642,7 @@ async function boot() {
    * the button waits on (the start package, then the footstep banks). */
   let menuSettled=()=>{};const afterMenuReady=new Promise<void>(resolve=>{menuSettled=resolve;});
   // The world's chunks are kept in Cache Storage across sessions; ask that the browser not evict them under pressure.
-  void navigator.storage?.persist?.().catch(()=>false);
+  void optionalStorage(()=>deviceStorage?.persist?.().catch(()=>false));
   // Show the menu immediately, while the renderer and WASM load independently.
   const [{ Simulation }, { GameRenderer }, RAPIER, {sampleNativeGroundLighting,sampleNativeGroundHit,nativeGroundSurface}, {findGroundZForCoord,resolveDeferredScriptGround}] = await Promise.all([
     import('./simulation/Simulation'),
@@ -1585,8 +1587,17 @@ async function boot() {
     return length>.01&&!!sim.world.castRay(new RAPIER.Ray(from,{x:dx/length,y:dy/length,z:dz/length}),length,true,
       RAPIER.QueryFilterFlags.ONLY_FIXED|RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
   };
-  const entryTarget=(shown?:EntryTarget)=>fleet&&vehicleForEntry(fleet,sim.player,
-    car=>!!carEntry.entrySide(car),bike=>!bikeTooFastToBoard(bike)&&!bikeEntryBlocked(bike),shown);
+  type PlayerEntryTarget=EntryTarget|{kind:'train';vehicle:WorldTrain};
+  const entryTarget=(shown?:PlayerEntryTarget):PlayerEntryTarget|undefined=>{
+    if(!fleet)return;
+    if(!shown||shown.kind==='train'){
+      const train=!playerAttached&&sim.player.grounded&&fleet.trainForEntry(shown?.vehicle);
+      if(train)return {kind:'train',vehicle:train};
+      if(shown)return;
+    }
+    return vehicleForEntry(fleet,sim.player,car=>!!carEntry.entrySide(car),
+      bike=>!bikeTooFastToBoard(bike)&&!bikeEntryBlocked(bike),shown);
+  };
   const borrowedTrafficDrivers=new WeakMap<ScriptCar,ScriptRider>();
   const pendingRandomPassengers=new Set<{car:ScriptCar;model:string}>();
   type BorrowedPopulationSeat={rider:ScriptRider;entry?:{owner:NonNullable<typeof mission>;handle:number}};
@@ -2562,7 +2573,7 @@ async function boot() {
   weapons.onBulletHit=(hit,point,angle,vehicleHint)=>{
     const collisions=sound.nativeEngine?.collisions;if(!collisions||paused)return;
     const handle=hit.collider.handle,parent=vehicleHint===undefined?hit.collider.parent()?.handle:undefined,vehicle=vehicleHint??([...(fleet?.cars??[])].some(c=>parent===c.car.body.handle)||[...(fleet?.planes??[]),...(fleet?.boats??[]),...(fleet?.bikes??[]),...(fleet?.trains??[])].some(v=>parent===v.body.handle));
-    const ped=!vehicle&&pedestrians?.targets().some(t=>t.handle===handle);
+    const ped=!vehicle&&pedestrians?.targets(true).some(t=>t.handle===handle);
     const record=importedScene?.sources.get(handle),surface=vehicle?SURFACE.car:ped?SURFACE.ped:record?nativeCollisionSurface(record.source,hit)?.material:undefined;
     if(surface!==undefined)collisions.reportBulletHit(surface,{x:point.x,y:-point.z,z:point.y},angle);
   };
@@ -4685,7 +4696,7 @@ async function boot() {
   };
   // Phones and tablets: a stick, a camera drag and buttons over the game, feeding the same Input.
   /** The vehicle pictured on Enter. Bound searches by game time across display rates. */
-  let touchEntry:EntryTarget|undefined,nextEntrySearchMs=0;
+  let touchEntry:PlayerEntryTarget|undefined,nextEntrySearchMs=0;
   let touchCarry:'Pick up'|'Put down'|undefined;
   // Use the same action for the live control and the tutorial when changing rides.
   const offersBunnyHop=()=>!!fleet?.occupiedBike&&BMX_MODELS.has(fleet.occupiedBike.modelId);
@@ -4991,7 +5002,7 @@ async function boot() {
     if(pendingScriptScene&&!scriptSceneLoaded(pendingScriptScene))terrainHold(true);
     paused = false; sound.setPlaying(!streamingPaused()); last = performance.now(); clock.reset(); input.clear(); hud.setMenu(false); hud.menuMessage(''); canvas.focus();
     // A tap on the menu's button is the gesture a phone needs to go fullscreen.
-    if (touch) { void goFullscreen().then(onUpright); void screenAwake?.hold(true); screenIdled=false; armBackButton(); if(!storageAsked){storageAsked=true;void keepStorage(navigator.storage,installedAtLaunch);} }
+    if (touch) { void goFullscreen().then(onUpright); void screenAwake?.hold(true); screenIdled=false; armBackButton(); if(!storageAsked){storageAsked=true;void keepStorage(deviceStorage,installedAtLaunch);} }
     // Terrain loading that gave up after failures in a row tries again from where the player stands.
     follower?.retry();
     const preparation=scriptScenePreparation;
@@ -5570,7 +5581,7 @@ async function boot() {
     cutsceneSkipNow=false;
     if(mission&&missionCanStep()){
       mission.runtime.game.showSubtitles=display.subtitles;
-      const driving=mission.playerControl!==false&&!!(worldCar?.occupied||fleet?.occupiedPlane||fleet?.occupiedBoat||fleet?.occupiedBike);
+      const driving=mission.playerControl!==false&&!!(fleet?.occupiedTrain||worldCar?.occupied||fleet?.occupiedPlane||fleet?.occupiedBoat||fleet?.occupiedBike);
       const cycling=driving&&!!fleet?.occupiedBike&&!fleet.occupiedBike.motorbike;
       updateScriptPad(mission.runtime.game.pads,input,driving?'driving':render.firstPerson?'firstPerson':'thirdPerson',cycling,lookInverted(),padsAfterPause);
       padsAfterPause=false;
@@ -5806,7 +5817,7 @@ async function boot() {
     // Measure play on foot, at the wheel and in the air separately. Held frames do not steer mobile quality.
     if(quality?.active){const scene=!!mission&&(mission.runtime.game.cutscene.running||mission.runtime.game.widescreenOn);
      const playing=started&&!menuHeld&&!streamingPaused()&&!interiorTransfer&&!scene&&document.visibilityState==='visible';
-     const context:QualityContext=fleet?.occupiedPlane?'aircraft':worldCar?.occupied||fleet?.occupied||fleet?.occupiedBike||fleet?.occupiedBoat||playerPassenger?'vehicle':'foot';
+     const context:QualityContext=fleet?.occupiedPlane?'aircraft':fleet?.occupiedTrain||worldCar?.occupied||fleet?.occupied||fleet?.occupiedBike||fleet?.occupiedBoat||playerPassenger?'vehicle':'foot';
      const change=quality.frame(now,playing,context,touchSettings);
      if(change==='resolution')applyResolution();
      else if(change)applyMeasuredQuality(change);}
@@ -5820,7 +5831,7 @@ async function boot() {
     // iOS 0x1003615d8): a targeted Families member joins, otherwise the group follows (G) or stays in position (H);
     // holding either for 1.2 s disbands it.
     {
-     const onFoot=!remoteMode()&&!paused&&!navigation?.open&&!arsenal.open&&!worldCar?.occupied&&!fleet?.occupied&&!fleet?.occupiedPlane&&!fleet?.occupiedBoat&&!fleet?.occupiedBike&&!carEntry.active;
+     const onFoot=!remoteMode()&&!paused&&!navigation?.open&&!arsenal.open&&!playerRide()&&!carEntry.active;
      const enabled=onFoot&&!!pedestrians;
      // SET_PLAYER_GROUP_RECRUITMENT off (m_bGroupStuffDisabled) stops recruiting, disbanding and BWD's order to stay;
      // FWD still tells the group to follow.
@@ -5874,7 +5885,7 @@ async function boot() {
     // CPad::GetTarget answers false while DisablePlayerControls is set (the script's SET_PLAYER_CONTROL, the skip
     // camera, an arrest), and ProcessPlayerWeapon never runs in a passenger seat.
     // A script's aim (TASK_AIM_GUN_AT_COORD) holds the weapon up whatever the pad, his controls off as they are.
-    weapons.aiming=!remoteMode()&&(!!scriptAim&&!paused&&sim.player.health>0&&!worldCar?.occupied&&!fleet?.occupied||!paused&&!arsenal.open&&!navigation?.open&&!playerControlsDisabled()&&!law.arrested&&!playerPassenger&&!worldCar?.occupied&&!fleet?.occupiedPlane&&!fleet?.occupiedBoat&&!fleet?.occupiedBike&&!sim.player.swimming&&!sim.climbing&&!playerSprinting&&!carEntry.active&&!bikeMount.active&&!playerDown&&!playerJumping&&input.down('MouseAim'));
+    weapons.aiming=!remoteMode()&&!fleet?.occupiedTrain&&(!!scriptAim&&!paused&&sim.player.health>0&&!worldCar?.occupied&&!fleet?.occupied||!paused&&!arsenal.open&&!navigation?.open&&!playerControlsDisabled()&&!law.arrested&&!playerPassenger&&!worldCar?.occupied&&!fleet?.occupiedPlane&&!fleet?.occupiedBoat&&!fleet?.occupiedBike&&!sim.player.swimming&&!sim.climbing&&!playerSprinting&&!carEntry.active&&!bikeMount.active&&!playerDown&&!playerJumping&&input.down('MouseAim'));
     // ProcessPlayerWeapon: aiming a b1stPerson weapon puts the camera in its weapon mode; releasing the button leaves it.
     const firstPerson=weapons.aiming?firstPersonMode(weapons.inventory.selected,weapons.inventory.info()):undefined;
     // ProcessPlayerWeapon puts the camera in MODE_AIMWEAPON only for a weapon it aims: with nothing locked (the mouse camera
@@ -5918,9 +5929,6 @@ async function boot() {
         }
         // The original gives no text for any of the vehicle refusals and notices below; the calls keep their effects.
         else if(sim.player.swimming){}
-        else if(!playerRide()&&!playerAttached&&!carEntry.active&&!bikeMount.active&&sim.player.grounded&&fleet?.boardTrain()){
-          hud.message("Train · W/S drive and brake · F exit when stopped",3500);
-        }
         // On foot the button picks a stealable object up or sets it down before it looks for a car.
         else if(!worldCar?.occupied&&!fleet?.occupied&&!fleet?.occupiedBike&&!fleet?.occupiedBoat&&!fleet?.occupiedPlane&&!carEntry.active&&mission?.playerStealKey()){}
         else{
@@ -5958,7 +5966,10 @@ async function boot() {
           if(target?.kind==='car')carEntry.enter(target.vehicle);
           else if(target&&sim.knockdown===0){
            // Only the car approach can wait for the player to stand up.
-           if(target.kind==='bike')bikeApproach=BikeApproach.start(target.vehicle,bikeMount,bikeEntryBlocked);
+           if(target.kind==='train'){
+            if(fleet?.boardTrain(target.vehicle))hud.message("Train · W/S drive and brake · F exit when stopped",3500);
+           }
+           else if(target.kind==='bike')bikeApproach=BikeApproach.start(target.vehicle,bikeMount,bikeEntryBlocked);
            else if(target.kind==='boat')target.vehicle.interact();
            else{
             const plane=target.vehicle,steps=planeSteps(plane,'getin');
@@ -6114,7 +6125,7 @@ async function boot() {
         gameLogic.updateSkip(gameTimeMs,skipWorld);
         applyPlayerDamageEvents();
         const entryBusy=!!fleet?.entryPlane;
-        const onFoot=!remoteMode()&&!worldCar?.occupied&&!fleet?.occupiedPlane&&!fleet?.occupiedBoat&&!fleet?.occupiedBike&&!playerPassenger&&!entryBusy&&!bikeMount.active&&(!carEntry.active||carEntry.phase==='approach');
+        const onFoot=!remoteMode()&&!fleet?.occupiedTrain&&!worldCar?.occupied&&!fleet?.occupiedPlane&&!fleet?.occupiedBoat&&!fleet?.occupiedBike&&!playerPassenger&&!entryBusy&&!bikeMount.active&&(!carEntry.active||carEntry.phase==='approach');
         const fireDisabled=playerControlsDisabled()||padSwitchedOff('fireWeapon');
         // Read the held button before ticking weapon tasks, including throw charge and gun-butt recovery.
         const mouseFires=weapons.aiming||document.pointerLockElement===canvas;
@@ -6498,9 +6509,10 @@ async function boot() {
         for(explodedClock+=step;explodedClock>=1/30;explodedClock-=1/30){hideExplodedProps();importedScene?.settleMoving();}
         // CTrain::ProcessControl: every carriage to its place on the rails, the bodies following in this step.
         const engine=fleet?.occupiedTrain;
-        const driveTrain=engine&&!playerControlsDisabled()&&!law.arrested&&!remoteMode();
+        const scriptedBrake=!!mission?.runtime.game.pads.applyBrakes[0];
+        const driveTrain=engine&&!scriptedBrake&&!playerControlsDisabled()&&!law.arrested&&!remoteMode();
         fleet?.stepTrains(step*50,gameTimeMs,cityUnlocked(),engine?{
-          accelerate:driveTrain&&input.down('KeyW')?255:0,brake:driveTrain&&input.down('KeyS')?255:0,
+          accelerate:driveTrain&&input.down('KeyW')?255:0,brake:scriptedBrake||driveTrain&&input.down('KeyS')?255:0,
         }:undefined);
         if(engine&&gameFrameDue&&!engine.carriage.notOnARailRoad&&Math.abs(engine.carriage.speed)>.95){
           mission?.runtime.game.pads.startShake(0,300,70,0,gameTimeMs);
@@ -6514,7 +6526,7 @@ async function boot() {
           const scriptDriver=car.scriptArrestedDriver;
           if(scriptDriver&&(!scriptDriver.arrested||scriptDriver.health<=0||scriptDriver.gone))car.scriptArrestedDriver=undefined;
           car.arrestedDriver=car.occupied&&law.arrested||!!car.scriptArrestedDriver;
-          car.controlsDisabled=car.arrestedDriver||vehicleControlsOff||!!fleet?.remoteVehicle&&fleet.remoteVehicle!==car;car.pad=car.controlled&&!car.controlsDisabled?carPad:NO_CAR_PAD;
+          car.controlsDisabled=car.arrestedDriver||vehicleControlsOff||scriptedBrake&&car.occupied||!!fleet?.remoteVehicle&&fleet.remoteVehicle!==car;car.pad=car.controlled&&!car.controlsDisabled?carPad:NO_CAR_PAD;
           // ProcessControlInputs' automaticallyHandBrake: the exit button held, except during a jump-out.
           car.exitHeld=car.occupied&&carEntry.phase!=='jumpOut'&&input.vehicleButtonHeld&&!padSwitchedOff('enterCar')&&!car.controlsDisabled;
           car.beforeStep(step,steerAxes,brakeHeld&&!car.controlsDisabled,importedScene?.sources);}
@@ -7132,7 +7144,7 @@ async function boot() {
           }
           const collisions=sound.nativeEngine?.collisions;if(!collisions)return;
           const otherCar=[...(fleet?.cars??[])].find(c=>c!==car&&report.other.parent()?.handle===c.car.body.handle);
-          const ped=!otherCar&&pedestrians?.targets().some(t=>t.handle===report.other.handle);
+          const ped=!otherCar&&pedestrians?.targets(true).some(t=>t.handle===report.other.handle);
           const other=otherCar?carCollider(otherCar):ped?{key:report.other.handle,surface:SURFACE.ped}:worldColliderSurface(report.other,importedScene?.sources,report.point,report.normal,material=>roadSurfaces?.records.get(material)?.frictionEffect==='SPARKS');
           if(other)collisions.reportCollision(carCollider(car),other,{x:report.point.x,y:-report.point.z,z:report.point.y},{x:report.normal.x,y:-report.normal.z,z:report.normal.y},report.impulse,1);
           // CPhysical::ApplyCollision's physical-against-physical branches report both ways, so the second report finds the
@@ -10499,6 +10511,7 @@ async function boot() {
                   if(car instanceof WorldPlane&&car.helicopter)car.rotorSpeed=HELI_ROTOR_FULL;
                  },
                  // CPed::InflictDamage through the browser's own damage entry, which the ped's proofs answer.
+                 scriptPedCollider:ped=>onFoot(ped)?.collider.handle,
                  playerMouseTargets:ped=>{const p=onFoot(ped);return !!p&&weapons.aiming&&weapons.lock?.handle===p.collider.handle;},
                  damageScriptPed:(ped,amount,damageArmour)=>{
                   const r=asRider(ped),p=r??onFoot(ped);if(!p)return;

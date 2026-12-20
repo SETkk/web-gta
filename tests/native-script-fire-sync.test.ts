@@ -132,3 +132,42 @@ test('a world fire reusing an extinguished slot survives the next script sync',(
  world.syncScriptFires([]);
  expect(world.active.map(f=>f.position)).toEqual([at(7)]);
 });
+
+test('scripted vehicle and ped targets survive binding, movement and release',()=>{
+ const fires=new NativeFireManager(),car={};
+ const records=[{key:1,position:at(1),strength:1,generations:0},{key:2,position:at(5),strength:1,generations:0}];
+ fires.syncScriptFires(records);
+ const attached=[{...records[0],target:{kind:'ped' as const,key:12}},{...records[1],target:{kind:'vehicle' as const,key:car}}];
+ fires.syncScriptFires(attached);
+ expect(fires.fireOn(12)?.script).toBe(true);
+ expect(fires.fireOn(car)?.script).toBe(true);
+ const hits:number[]=[];
+ fires.update({nowMs:100,timeStep:1,random:()=>0,cameraPosition:at(5),targetPosition:t=>at(t.key===12?2:8),
+  vehiclesNear:()=>[{kind:'vehicle',key:car}],damageVehicle:()=>hits.push(1)});
+ expect(fires.fireOn(12)?.position).toEqual(at(2));
+ expect(fires.fireOn(car)?.position).toEqual(at(8));
+ expect(hits).toEqual([]);expect(fires.active).toHaveLength(2);
+ fires.releaseScriptFires(attached);
+ expect(fires.fireOn(car)?.script).toBe(false);
+ expect(fires.fireOn(12)?.script).toBe(false);
+});
+
+test('mission fire handles resolve to world entities before and during release',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {ScmMission}=await import('../src/simulation/ScmMission');
+ const script=new Uint8Array(readFileSync('public/play/world/files/scripts/main.scm'));
+ const car={},ped={},live=new NativeFireManager();
+ const host={scriptPedAlive:()=>true,scriptPedPosition:()=>at(1),scriptPedCollider:(p:unknown)=>p===ped?19:undefined,
+  scriptVehicleAlive:()=>true,scriptVehiclePosition:()=>at(5),scriptVehicleHeading:()=>0};
+ const mission=new ScmMission(script,{infoLabels:['TEST'],population:[]} as any,host as any);
+ const person=mission.peds.adopt(ped,25,'MALE01',at(1),0,100),vehicle=mission.vehicles.handleFor(car,400);
+ const table=mission.runtime.game.fires;
+ table.startScriptFire(at(1),1,0,person);
+ table.startScriptFire(at(5),1,0,undefined,vehicle);
+ live.syncScriptFires(mission.scriptFires());
+ expect(live.fireOn(19)?.script).toBe(true);
+ expect(live.fireOn(car)?.script).toBe(true);
+ table.clearAllScriptFireFlags(live,1);
+ expect(live.fireOn(19)?.script).toBe(false);
+ expect(live.fireOn(car)?.script).toBe(false);
+});

@@ -996,3 +996,13 @@ test('workout history keeps the independent check and limit dates and rejects in
    expect(load({...gym,...bad})).toBeUndefined();
  }finally{sim.dispose();}
 });
+
+test('restoring the first safehouse retains INTRO shop closures and reopens the house',()=>{
+ const file=new Uint8Array(readFileSync('public/play/world/files/scripts/main.scm'));
+ const doors=new Map<string,boolean>();
+ const {runtime}=ScmRuntime.load(file,{fade(){},switchEntryExit:(door,on)=>{doors.set(door,on);}});
+ restoreIntroCheckpoint(runtime,{tutorial:3,passes:1,progress:1,respect:3});
+ expect(doors.get('CARLS')).toBe(true);
+ expect(doors.get('AMMUN1')).toBe(false);
+ expect(doors.get('BARBERS')).toBe(false);
+});

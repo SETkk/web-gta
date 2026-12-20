@@ -72,3 +72,31 @@ test('reloading twice preserves the remaining mission-passed voice window',()=>{
  r.game.registerMissionPassed(2);
  expect(r.game.currentCJMood(3)).toBe(9);
 });
+
+test('a pending call retains elapsed time across sessions and the wanted ceiling survives saving',()=>{
+ const {r,g}=setup();
+ g.setInt32(5652,1,true);g.setInt32(736,3600000,true);
+ r.game.setMaximumWantedLevel(5);
+ const saved=captureCampaign(r,3609860,true)!;
+ const next=setup();restoreCampaign(next.r,saved,0);
+ expect(next.g.getInt32(736,true)).toBe(-9860);
+ expect(next.r.game.maximumWantedLevel).toBe(5);
+ expect(next.r.game.maximumChaosLevel).toBe(3500);
+ const again=setup();restoreCampaign(again.r,captureCampaign(next.r,1000,true)!,10);
+ expect(again.g.getInt32(736,true)).toBe(-10850);
+ again.g.setInt32(5652,0,true);
+ expect(captureCampaign(again.r,100,true)?.phoneTimerAge).toBeUndefined();
+ // Run MAIN's elapsed-time calculation and MOB_CAT's strict delay comparison.
+ again.g.setInt32(5680,15000,true);
+ const checkDelay=(now:number)=>{
+  const space=Uint8Array.from([...file.slice(99673,99694),...file.slice(181980,181992),0x4e,0]);
+  const {thread}=again.r.start(0,[],{space});
+  thread.run(now,16);
+  return thread.condition;
+ };
+ expect(checkDelay(4150)).toBe(false);
+ expect(checkDelay(4151)).toBe(true);
+ for(const bad of [{phoneTimerAge:-1},{maximumWantedLevel:7}]){
+  expect(()=>restoreCampaign(next.r,{...saved,...bad},0)).toThrow();
+ }
+});

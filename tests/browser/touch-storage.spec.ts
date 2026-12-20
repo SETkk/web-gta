@@ -13,7 +13,15 @@ test('the Controls page shows the downloaded data and clears it on a second tap'
  await page.locator('.touch-button.pause').dispatchEvent('pointerdown',{pointerType:'touch'});
  await page.getByRole('button',{name:'Controls',exact:true}).tap();
  const line=page.locator('.storage-settings small'),clear=page.getByRole('button',{name:/clear/i});
- await expect(line).toContainText(/MB kept on this device for quick starts and offline play/);
+ await expect(line).toContainText(/MB used by this site/);
+ // A denied deletion must not be announced as a successful clear.
+ await page.evaluate(()=>{
+  const remove=caches.delete.bind(caches);
+  caches.delete=async name=>{if(name==='web-gta-world-v1')throw Error('denied');return remove(name);};
+ });
+ await clear.scrollIntoViewIfNeeded();await clear.tap();await clear.tap();
+ await expect(line).toContainText(/could not (clear downloads|be cleared)/i);
+ await page.evaluate(()=>{Reflect.deleteProperty(caches,'delete');});
  // One tap asks; a second clears.
  const kept=()=>page.evaluate(async()=>await caches.has('web-gta-world-v1')?(await (await caches.open('web-gta-world-v1')).keys()).length:0);
  await clear.scrollIntoViewIfNeeded();await clear.tap();await expect(clear).toHaveText(/Tap again to clear/);
@@ -27,5 +35,19 @@ test('the Controls page shows the downloaded data and clears it on a second tap'
  // The game plays on.
  await page.getByRole('button',{name:'Resume game',exact:true}).tap();
  await expect.poll(()=>page.evaluate(()=>(window as any).__game.state().paused)).toBe(false);
+ expect(errors).toEqual([]);
+});
+
+test('denied cache and storage getters leave the game menu usable',async({page})=>{
+ await page.addInitScript(()=>{
+  const get=()=>{throw new DOMException('Denied','SecurityError');};
+  Object.defineProperty(window,'caches',{get});
+  Object.defineProperty(navigator,'storage',{get});
+ });
+ const errors:string[]=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/?touch=1');
+ await expect(page.getByRole('button',{name:'Explore San Andreas',exact:true})).toBeEnabled({timeout:40000});
+ await expect(page.locator('.storage-settings button')).toBeHidden();
  expect(errors).toEqual([]);
 });

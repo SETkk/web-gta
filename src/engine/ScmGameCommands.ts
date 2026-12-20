@@ -1588,7 +1588,7 @@ const handlers:Record<string,ScmCommandHandler>={
   const colour=world(t,i,'hudColour')(t.readInt(p[0]));
   t.writeInt(p[1],colour.red);t.writeInt(p[2],colour.green);t.writeInt(p[3],colour.blue);t.writeInt(p[4],colour.alpha);
  },
- DISPLAY_ONSCREEN_TIMER_WITH_STRING:(t,p,i)=>{game(t,i).onscreenTimer.addClock(t.globalOffset(p[0]),t.text(p[2]),t.readInt(p[1]));},
+ DISPLAY_ONSCREEN_TIMER_WITH_STRING:(t,p,i)=>{game(t,i).onscreenTimer.addClock(t.globalOffset(p[0]),t.text(p[2]),t.readInt(p[1]),t);},
  // The last of the tasks the schema names.
  TASK_CHAT_WITH_CHAR:(t,p,i)=>{
   scriptedTask(t,i,t.readInt(p[0]),{kind:'chatWithPed',other:t.readInt(p[1]),leadSpeaker:bool(t,p[2]),unknown:t.readInt(p[3])});
@@ -2265,7 +2265,7 @@ const handlers:Record<string,ScmCommandHandler>={
  // Whether Area 69's SAM site fires; nothing in the browser fires it yet.
  SET_AREA51_SAM_SITE:(t,p,i)=>{game(t,i).area51SamSite=bool(t,p[0]);},
  SWITCH_POLICE_HELIS:(t,p,i)=>{world(t,i,'switchPoliceHelis')(bool(t,p[0]));},
- DISPLAY_ONSCREEN_TIMER:(t,p,i)=>{game(t,i).onscreenTimer.addClock(t.globalOffset(p[0]),undefined,t.readInt(p[1]));},
+ DISPLAY_ONSCREEN_TIMER:(t,p,i)=>{game(t,i).onscreenTimer.addClock(t.globalOffset(p[0]),undefined,t.readInt(p[1]),t);},
  CLEAR_EXTRA_COLOURS:(t,p,i)=>{world(t,i,'clearExtraColours')(bool(t,p[0]));},
  // The wanted ceiling the script set, read back from the runtime's own field.
  GET_MAX_WANTED_LEVEL:(t,p,i)=>{t.writeInt(p[0],game(t,i).maximumWantedLevel);},
@@ -3314,7 +3314,7 @@ const handlers:Record<string,ScmCommandHandler>={
  /* --- The commands script.img's streamed scripts (the shops, gyms and machines) use beyond MAIN and the missions. */
  // CTheScripts::bMiniGameInProgress (the dispatch is unreversed; the flag is the one IS_MINIGAME_IN_PROGRESS and the
  // help-message gate read).
- SET_MINIGAME_IN_PROGRESS:(t,p,i)=>{game(t,i).miniGameInProgress=bool(t,p[0]);},
+ SET_MINIGAME_IN_PROGRESS:(t,p,i)=>{const g=game(t,i);g.miniGameInProgress=bool(t,p[0]);g.miniGameOwner=g.miniGameInProgress?t:undefined;},
  // CWeaponInfo::GetWeaponInfo(type)'s m_nSlot and m_nModelId1 (dispatches unreversed).
  GET_WEAPONTYPE_SLOT:(t,p,i)=>{t.writeInt(p[1],world(t,i,'weaponTypeSlot')(t.readInt(p[0])));},
  GET_WEAPONTYPE_MODEL:(t,p,i)=>{t.writeInt(p[1],world(t,i,'weaponTypeModel')(t.readInt(p[0])));},

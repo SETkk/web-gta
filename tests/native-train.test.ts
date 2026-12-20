@@ -305,3 +305,17 @@ test('side boarding excludes moving and distant engines and restores collision o
  expect(sim.player.position.x).toBe(12.5);
  expect(enabled).toEqual([false,true]);
 });
+
+test('derailed carriages fall while retaining their velocity along the tracks',async()=>{
+ const RAPIER=(await import('@dimforge/rapier3d-compat')).default;await RAPIER.init();
+ const {WorldTrain}=await import('../src/simulation/WorldTrain');
+ const world=new RAPIER.World({x:0,y:-9.81,z:0});
+ try{
+  const body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(0,30,0).setGravityScale(0));
+  world.createCollider(RAPIER.ColliderDesc.cuboid(1,1,5),body);
+  WorldTrain.prototype.derail.call({body,carriage:{moveSpeed:[1.1,0,0]}} as unknown as InstanceType<typeof WorldTrain>);
+  for(let i=0;i<60;i++)world.step();
+  expect(body.translation().x).toBeCloseTo(55,2);
+  expect(body.translation().y).toBeLessThan(26);
+ }finally{world.free();}
+});

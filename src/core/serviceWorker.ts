@@ -35,3 +35,29 @@ export function registerShell(
   if (win.document.readyState === 'complete') register(); else win.addEventListener('load', register, { once: true });
   return true;
 }
+
+/** Bridge the first page's downloads until clients.claim(). Requests already
+ * in flight when the worker takes over still need their own cache write. */
+export function cacheFirstVisit(production:boolean,base:string){
+ const worker=availableWorker(production,navigator);
+ if(!worker||worker.controller)return;
+ const write=initialSceneWriter(production,navigator);
+ if(!write)return;
+ const play=new URL(base+'play/',location.href).href;
+ const original=window.fetch;
+ const early:typeof fetch=async(input,init)=>{
+  const response=await original.call(window,input,init);
+  if(response.status!==200||response.redirected||!response.url.startsWith(play))return response;
+  const method=init?.method??(input instanceof Request?input.method:'GET');
+  const headers=init?.headers??(input instanceof Request?input.headers:undefined);
+  if(headers&&new Headers(headers).has('range'))return response;
+  const path=response.url.slice(play.length).split('?')[0];
+  // The scene pack has a streaming writer. World archives use content keys.
+  if(method==='GET'&&!/^(world-start\.scene\.bin$|world\/(?:(?:int|cut)\/)?(?:chunks\/|packed\/|directory\.bin$))/.test(path)){
+   void write(play+path,response.clone()).catch(()=>{});
+  }
+  return response;
+ };
+ window.fetch=early;
+ worker.addEventListener('controllerchange',()=>{if(window.fetch===early)window.fetch=original;},{once:true});
+}

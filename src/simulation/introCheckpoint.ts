@@ -246,6 +246,7 @@ function checkpointUnlocks(runtime:ScmRuntime,mission:number|'MAIN',source:reado
  * owned by the opening tail (284911–285055), then apply INTRO1's permanent changes (473504–473574). */
 export function restoreIntroCheckpoint(runtime:ScmRuntime,saved:IntroCheckpoint,nowMs=0){
  const stage=saved.stage??1;
+ const openingDoors=checkpointUnlocks(runtime,2,[[283524,283927]]);
  const unlocks=stage>=2?checkpointUnlocks(runtime,12,[[491662,491807],[491829,492687],[492863,492885],[492899,492989]]):undefined;
  const sweetUnlocks=stage>=3?checkpointUnlocks(runtime,13,[[509396,509424],[509618,509798]]):undefined;
  const hoodUnlocks=stage>=4?checkpointUnlocks(runtime,14,[[526805,526835]]):undefined;
@@ -327,6 +328,7 @@ export function restoreIntroCheckpoint(runtime:ScmRuntime,saved:IntroCheckpoint,
  clear(439);clear(1717);
  const save=radar.setShortRangeCoordBlip(BLIP_CONTACT_POINT,at(886,904,922),BLIP_DISPLAY_BLIPONLY);
  radar.setSprite(save,35);put(1717,save);
+ for(const close of openingDoors)close();
  runtime.world?.switchEntryExit?.('CARLS',true);
  if(unlocks){
   if(stage<11)contact(62069,435,462,442);

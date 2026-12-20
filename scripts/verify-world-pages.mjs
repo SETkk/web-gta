@@ -8,11 +8,28 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
  // Observe actual worker messages; input and terrain requests remain entirely game-owned.
  await page.addInitScript(()=>{
+  localStorage.setItem('web-gta.progress.v1',JSON.stringify({version:1,money:123,
+   savedLocation:{x:2493,y:-1683,z:13.3,heading:Math.PI,timeMinutes:480}}));
+  window.__productionOpeningReady=false;
+  document.addEventListener('DOMContentLoaded',()=>{
+   const hud=document.querySelector('.game-ui'),observer=new MutationObserver(records=>{
+    if(records.some(r=>(r.oldValue??'').split(' ').includes('screen-faded'))&&!hud.classList.contains('screen-faded')){window.__productionOpeningReady=true;observer.disconnect();}
+   });
+   if(hud)observer.observe(hud,{attributes:true,attributeFilter:['class'],attributeOldValue:true});
+  },{once:true});
   window.__worldMessages=[];const OriginalWorker=window.Worker;
   window.Worker=class extends OriginalWorker{constructor(...args){super(...args);this.addEventListener('message',({data})=>{if(data.type==='terrain'||data.type==='error')window.__worldMessages.push({type:data.type,message:data.message,followId:data.followId,stats:data.stats,parts:data.parts?.length});});}};
  });
  await page.goto(url,{waitUntil:'domcontentloaded'});
  await page.getByRole('button',{name:'Start Game',exact:true}).click({timeout:120000});
+ await page.getByRole('button',{name:'Load Game',exact:true}).click();
+ const load=page.getByRole('dialog',{name:'Load Game',exact:true});
+ await load.getByRole('button',{name:'Slot 1 Saved game',exact:true}).click();
+ await load.getByRole('button',{name:'Load selected game',exact:true}).click();
+ await page.waitForFunction(()=>window.__productionOpeningReady,undefined,{timeout:120000});
+ await expect(page.locator('.menu-backdrop')).toBeHidden();
+ await expect(page.locator('.screen-fade')).toHaveCSS('opacity','0',{timeout:30000});
+ await page.evaluate(()=>window.__worldMessages.length=0);
  await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyW');await page.waitForTimeout(3200);await page.keyboard.up('KeyW');await page.keyboard.down('KeyA');
  try{await expect.poll(()=>page.evaluate(()=>window.__worldMessages.length),{timeout:120000,intervals:[1000]}).toBeGreaterThan(0);}
  finally{await page.keyboard.up('KeyA');await page.keyboard.up('ShiftLeft');}

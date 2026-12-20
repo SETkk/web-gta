@@ -462,6 +462,7 @@ export interface ScmMissionWorld {
  setScriptPedSwimSpeed?(ped:unknown,speed:number):void;
  scriptPedOnScreen(ped:unknown):boolean;
  /** Whether the player holds aim with this script ped under the crosshair (m_p3rdPersonMouseTarget). */
+ scriptPedCollider?(ped:unknown):number|undefined;
  playerMouseTargets(ped:unknown):boolean;
  setScriptPedVisible(ped:unknown,visible:boolean):void;
  /** A task the script gave the ped, already turned into something the browser can carry out. */
@@ -1259,6 +1260,7 @@ export class ScmMission {
  playerControl=true;
  /** A mission thread gave up this pass (see handBack). */
  private handBackPending=false;
+ private interruptedSafety=false;
  /** The thread that gave up this pass was a mission's (see handBack). */
  private missionGaveUp=false;
  private releasePlayerControl(){
@@ -1279,11 +1281,18 @@ export class ScmMission {
   this.releasePlayerControl();
  }
  /** Only shops that took control should hand it back when an external thread fails. */
- private heldByShop(thread:ScmThread){return thread.isExternal&&this.runtime.game.miniGameInProgress;}
+ private heldByShop(thread:ScmThread){return thread.isExternal&&this.runtime.game.miniGameInProgress&&this.runtime.game.miniGameOwner===thread;}
  private recordFailure(thread:ScmThread,failure:ScriptFailure){
   this.gaveUp.push(failure);
-  if(thread.usesMissionCleanup||this.heldByShop(thread))this.handBackPending=true;
+  const game=this.runtime.game;
+  game.onscreenTimer.interrupt(thread);
+  if(thread.usesMissionCleanup||this.heldByShop(thread)){
+   this.handBackPending=true;
+   // Fade cleanup can restore pad control before the host releases its proofs.
+   this.interruptedSafety||=!this.playerControl||game.pads.playerSafe[0]||!game.playerInfo.canBeDamaged;
+  }
   if(thread.usesMissionCleanup){
+   game.pads.setApplyBrakes(0,false);
    this.missionGaveUp=true;
    if(thread.thisMustBeTheOnlyMissionRunning)this.interruptedMission=failure;
   }
@@ -2457,7 +2466,7 @@ export class ScmMission {
    },
    // START_CAR_FIRE (dispatch unreversed; as StartCharFire does for a ped): CFireManager::StartScriptFire on the
    // vehicle, strength 1, no generations to spread. The fire rides the car until it is put out or the car goes.
-   startVehicleFire:handle=>this.runtime.game.fires.startScriptFire(this.vehicles.positionOf(handle),1,0,undefined,handle),
+   startVehicleFire:handle=>this.runtime.game.fires.startScriptFire(handle===PLAYER_VEHICLE_HANDLE?this.playerPose(handle).position:this.vehicles.positionOf(handle),1,0,undefined,handle),
    // GET_NAME_OF_ZONE (the reference leaves it a todo): the text label of the smallest navigation zone at the point.
    getNameOfZone:(x,y,z)=>worldZoneAt(this.zones,[x,y,z],true).textLabel,
    getNameOfInfoZone:(x,y,z)=>worldZoneAt(this.zones,[x,y,z],false).infoLabel,
@@ -2661,7 +2670,14 @@ export class ScmMission {
     const id=typeof model==='number'?model:named?.id;
     if(id!==undefined){
      const ready=this.runtime.game.modelRequests.ready(id)??(named??this.world.scriptModel?.(id))?.resident?.();
-     if(ready===false)return false;
+     if(ready===false){
+      const retry=this.runtime.game.modelRequests.retryFailed(id,!!this.world.suspendForStreaming);
+      if(retry){
+       this.world.suspendForStreaming!(retry);
+       throw new ScmScenePending('requested model');
+      }
+      return false;
+     }
     }
     const dependency=this.world.scriptModelAnimation?.(model);
     return !dependency||this.runtime.game.animBlocks.modelAnimationReady(dependency.id);
@@ -3465,6 +3481,16 @@ export class ScmMission {
   this.adapterRef=adapter;
   const {runtime,header}=ScmRuntime.load(script,adapter,this.random);
   this.runtime=runtime;
+  runtime.game.fires.resolveTarget=fire=>{
+   if(fire.vehicle!==undefined){
+    const key=fire.vehicle===PLAYER_VEHICLE_HANDLE?this.world.playerVehicleEntity?.():this.vehicles.entity(fire.vehicle);
+    if(key!==undefined)return {kind:'vehicle',key};
+   }
+   if(fire.ped!==undefined&&fire.ped!==PLAYER_PED_HANDLE){
+    const key=this.world.scriptPedCollider?.(this.peds.entity(fire.ped));
+    if(key!==undefined)return {kind:'ped',key};
+   }
+  };
   if(this.world.loadScriptAnimationBlock)runtime.game.animBlocks.stream=name=>this.world.loadScriptAnimationBlock!(name);
   runtime.game.specialCharacters.stream=(id,name)=>this.world.scriptModel?.(id,name);
   // CAECutsceneTrackManager's channel: the beat tracks and the mission-passed tune are heard through the host.
@@ -5817,8 +5843,9 @@ export class ScmMission {
    // CFire::ProcessFire keeps a fire on its ped at the ped's position; a ped that is gone takes it with him.
    // A fire on a vehicle rides it the same way, and goes with it.
    if(fire.vehicle!==undefined){
-    if(!this.vehicles.exists(fire.vehicle)){this.runtime.game.fires.putOut(index);return;}
-    const at=this.vehicles.positionOf(fire.vehicle);fire.position={x:at.x,y:at.y,z:at.z};
+    const playerCar=fire.vehicle===PLAYER_VEHICLE_HANDLE;
+    if(playerCar?!this.world.playerPed().vehicle:!this.vehicles.exists(fire.vehicle)){this.runtime.game.fires.putOut(index);return;}
+    const at=playerCar?this.playerPose(fire.vehicle).position:this.vehicles.positionOf(fire.vehicle);fire.position={x:at.x,y:at.y,z:at.z};
    }
    if(fire.ped!==undefined){
     if(fire.ped!==PLAYER_PED_HANDLE&&!this.peds.exists(fire.ped)){this.runtime.game.fires.putOut(index);return;}
@@ -5826,7 +5853,7 @@ export class ScmMission {
     fire.position={x:at.x,y:at.y,z:at.z};
    }
    // Native axes, as the weapon system's fire pool keeps every other fire.
-   out.push(scriptFireRecord(fire,index,PLAYER_PED_HANDLE));
+   out.push(scriptFireRecord(fire,index,PLAYER_PED_HANDLE,this.runtime.game.fires.resolveTarget));
   });
   return out;
  }
@@ -6091,11 +6118,14 @@ export class ScmMission {
  private handBack(nowMs:number){
   this.handBackPending=false;
   const game=this.runtime.game;
-  if(!this.playerControl||game.pads.playerSafe[0]){
+  const release=this.interruptedSafety||!this.playerControl||game.pads.playerSafe[0];
+  this.interruptedSafety=false;
+  const restarting=this.runtime.world?.isPlayerRestarting?.();
+  if(release&&!restarting){
    this.releasePlayerControl();
    this.world.makePlayerSafe(false,10);
   }
-  if(this.fade.value>0||this.fade.fading&&this.fade.direction===0)this.runtime.world?.fade(1000,1,nowMs);
+  if(!restarting&&(this.fade.value>0||this.fade.fading&&this.fade.direction===0))this.runtime.world?.fade(1000,1,nowMs);
   // A shop script that gave up at its counter leaves its fixed camera up: the camera goes back behind the player.
   // A mission's own ending clears the flag DECLARE_MISSION_FLAG names; one that stopped part way never reaches it, and
   // the side missions, the gyms and the next mission's trigger would all go on hearing that a mission is under way.
@@ -6103,7 +6133,7 @@ export class ScmMission {
    this.missionGaveUp=false;const flag=game.onAMissionFlag,space=this.runtime.scriptSpace;
    if(flag&&flag+4<=space.length)new DataView(space.buffer,space.byteOffset,space.byteLength).setUint32(flag,0,true);
   }
-  if(game.miniGameInProgress){const state=this.world.playerCameraState?.();if(state)game.camera.restoreWithJumpCut(state);game.miniGameInProgress=false;}
+  if(game.miniGameInProgress){const state=this.world.playerCameraState?.();if(state)game.camera.restoreWithJumpCut(state);game.miniGameInProgress=false;game.miniGameOwner=undefined;}
  }
  /** What the script has done so far, for the dev API and the browser tests. */
  /** CPedScriptedTaskRecord's records, one per ped here (the port holds one scripted order at a time). A wander

@@ -107,7 +107,9 @@ test('station skip follows a caboose to its engine, bypasses locked cities and a
  await page.waitForFunction(h=>!!(window as any).__game.missionForProfiling().vehicles.entity(h),train,{timeout:60000});
  const result=await page.evaluate(h=>{
   const g=(window as any).__game,m=g.missionForProfiling(),w=m.runtime.world,v=m.vehicles.entity(h),fleet=g.fleet(),caboose=w.getTrainCaboose(h);
-  const locked=!w.isNextStationAllowed(h),distance=fleet.stationDist[2],old=v.carriage.position.slice(),before=g.sim.timeMinutes;
+  const locked=!w.isNextStationAllowed(h),distance=fleet.stationDist[2],old=v.carriage.position.slice();
+  // CGameLogic::PassTime reads whole minutes and SetGameClock clears seconds.
+  const before=Math.floor(g.sim.timeMinutes);
   const expectedMinutes=Math.trunc(23+Math.hypot(Math.fround(1725.12)-old[0],Math.fround(-1953.81)-old[1])/20),cj={...g.sim.player.position};
   w.skipTrainToNextStation(caboose);
   return {locked,caboose,railDistance:v.carriage.railDistance,speed:v.carriage.speed,expectedDistance:Math.fround(distance-20),minutes:(g.sim.timeMinutes-before+1440)%1440,expectedMinutes,cj};
@@ -552,4 +554,44 @@ test('a script can seat the player in a stopped engine, drive and leave it',asyn
  await expect.poll(riding).toBe(false);
  expect(await page.evaluate(()=>(window as any).__game.state().subsystemFaults)).toEqual([]);
  expect(errors).toEqual([]);
+});
+
+test.describe('touch boarding',()=>{
+ test.use({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
+ test('enter boards the pictured train and the driver cannot fire or cycle a pistol',async({page})=>{
+  test.setTimeout(120000);
+  await page.goto('/?touch=1');
+  await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:90000});
+  await endStoryMission(page);
+  await page.evaluate(async()=>{
+   const g=(window as any).__game,m=g.missionForProfiling(),w=m.runtime.world;
+   const h=w.createMissionTrain(10,2278.18,-1144.88,27.51,true);
+   await m.vehicles.whenSettled(h);
+   w.setTrainSpeed(h,0);w.setTrainCruiseSpeed(h,0);
+   const t=m.vehicles.entity(h),c=t.carriage,[x,y,z]=c.position,side=t.nativeBody.boundsMax.x+1;
+   g.placePlayer(x+c.right[0]*side,z+1,-y-c.right[1]*side);
+  });
+  const enter=page.locator('.touch-button.enter');
+  await expect(enter).toBeVisible({timeout:30000});
+  await expect.poll(()=>page.evaluate(()=>{
+   const g=(window as any).__game;
+   return {train:!!g.touchEntryVehicle()?.train,grounded:g.sim.player.grounded,control:g.missionForProfiling().playerControl};
+  }),{timeout:12000}).toEqual({train:true,grounded:true,control:true});
+  await enter.tap();
+  await expect.poll(()=>page.evaluate(()=>!!(window as any).__game.fleet().occupiedTrain)).toBe(true);
+  const ammo=()=>page.evaluate(()=>{
+   const inv=(window as any).__game.weapons().inventory,a=inv.ammo.get(22);
+   return {selected:inv.selected,ammo:a.clip+a.reserve};
+  });
+  await page.evaluate(()=>{const inv=(window as any).__game.weapons().inventory;inv.give(22,100);inv.select(22);});
+  const before=await ammo();
+  expect(before.selected).toBe(22);
+  await page.keyboard.down('ControlLeft');await page.waitForTimeout(500);await page.keyboard.up('ControlLeft');
+  await page.keyboard.press('KeyE');await page.waitForTimeout(250);
+  expect(await ammo()).toEqual(before);
+  // The keyboard hides the touch controls until the next screen tap.
+  await page.touchscreen.tap(420,180);
+  await enter.tap({timeout:5000});
+  await expect.poll(()=>page.evaluate(()=>!!(window as any).__game.fleet().occupiedTrain)).toBe(false);
+ });
 });

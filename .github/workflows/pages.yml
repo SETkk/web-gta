@@ -29,9 +29,14 @@ jobs:
       - uses: actions/configure-pages@v5
         id: pages
       - run: npm ci --no-audit --no-fund
+      - run: npx vitest run --maxWorkers=3
+      - run: npx playwright test tests/browser/start-download-order.spec.ts --workers=1
       - run: npm run build
         env:
           BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+      - run: node scripts/verify-world-content.mjs --local
+      - run: node scripts/verify-pages.mjs
+      - run: node scripts/verify-world-pages.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

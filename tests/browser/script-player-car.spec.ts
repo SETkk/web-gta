@@ -153,3 +153,28 @@ test('the no-offset form moves an occupied car when called on its driver or pass
  for(const pose of [result.passenger,result.driver])expect(pose.z).toBeCloseTo(result.point.z+result.base,2);
  expect(result.npcRide).toBe(car);expect(result.playerRide).toBe(car);
 });
+
+test('the script brake overrides a held accelerator until released',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click();
+ await endStoryMission(page);
+ const car=await page.evaluate(async()=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),p=g.sim.player.position;
+  const h=m.vehicles.create(400,{x:p.x+6,y:-p.z,z:p.y},0);
+  await m.vehicles.whenSettled(h);
+  m.runtime.world.warpPedIntoCar(1,h);
+  m.runtime.game.pads.setApplyBrakes(0,true);
+  return h;
+ });
+ const pedals=()=>page.evaluate(h=>{
+  const c=(window as any).__game.missionForProfiling().vehicles.entity(h);
+  const {accelerate,brake,handbrake}=c.input.pedals;
+  return {accelerate,brake,handbrake};
+ },car);
+ await page.keyboard.down('KeyW');
+ await expect.poll(pedals).toEqual({accelerate:0,brake:255,handbrake:true});
+ await page.evaluate(()=>{(window as any).__game.missionForProfiling().runtime.game.pads.setApplyBrakes(0,false);});
+ await expect.poll(async()=>(await pedals()).accelerate).toBeGreaterThan(0);
+ await page.keyboard.up('KeyW');
+});

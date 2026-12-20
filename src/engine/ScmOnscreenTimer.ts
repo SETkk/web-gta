@@ -19,6 +19,7 @@ const counterInit = (): OnscreenCounter => ({ varId: 0, maxVarValue: 0, textKey:
 const key = (gxt?: string) => (gxt ?? '').slice(0, 9);
 
 export class ScmOnscreenTimer {
+  private clockOwner?: object;
   clock = clockInit();
   readonly counters = [counterInit(), counterInit(), counterInit(), counterInit()];
   /** m_bDisplay, set by ProcessForDisplay when anything is to be drawn. */
@@ -26,15 +27,22 @@ export class ScmOnscreenTimer {
   /** m_bPaused (FREEZE_ONSCREEN_TIMER). */
   paused = false;
   /** COnscreenTimer::Init (0x44CBC0). */
-  init() { this.clock = clockInit(); this.counters.forEach((_, i) => { this.counters[i] = counterInit(); }); this.paused = false; }
+  init() { this.clockOwner = undefined; this.clock = clockInit(); this.counters.forEach((_, i) => { this.counters[i] = counterInit(); }); this.paused = false; }
   /** AddClock (0x44CD50): only while no clock is running. */
-  addClock(varId: number, gxt: string | undefined, direction: number) {
+  addClock(varId: number, gxt: string | undefined, direction: number, owner?: object) {
     if (this.clock.varId !== 0) return;
+    this.clockOwner = owner;
     this.clock.varId = varId; this.clock.direction = direction; this.clock.textKey = key(gxt);
+  }
+  interrupt(owner: object) {
+    if (this.clockOwner !== owner) return;
+    this.clearClock(this.clock.varId);
+    this.paused = false;
   }
   /** ClearClock (0x44CE60): only the clock on that variable. The beep countdown is kept. */
   clearClock(varId: number) {
     if (this.clock.varId !== varId) return;
+    this.clockOwner = undefined;
     this.clock.varId = 0; this.clock.textKey = ''; this.clock.enabled = false; this.clock.direction = TIMER_DECREASE;
   }
   /** SetClockBeepCountdownSecs (0x44CEE0). */
@@ -71,6 +79,7 @@ export class ScmOnscreenTimer {
       if (Math.trunc(value / 1000) < clock.beepCountdownSecs && !widescreen) beep();
     } else {
       globals.setInt32(clock.varId, 0, true);
+      this.clockOwner = undefined;
       clock.varId = 0; clock.textKey = ''; clock.enabled = false;
     }
   }
