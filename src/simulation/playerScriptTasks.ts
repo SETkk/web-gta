@@ -159,7 +159,7 @@ export class PlayerScriptTasks{
  private generation=0;
  constructor(private world:PlayerTaskWorld){}
  /** The kinds the player can carry out; anything else the thread gives up on. */
- static runs(order:ScriptedPedOrder){return order.kind==='pickUpObject'||order.kind==='jetpack'||order.kind==='standStill'||order.kind==='achieveHeading'||order.kind==='slideToCoord'||order.kind==='goToPoint'||order.kind==='playAnim'||order.kind==='lookAt'||order.kind==='clearLookAt'||order.kind==='followRoute'||order.kind==='duck'||
+ static runs(order:ScriptedPedOrder){return order.kind==='say'||order.kind==='pickUpObject'||order.kind==='jetpack'||order.kind==='standStill'||order.kind==='achieveHeading'||order.kind==='slideToCoord'||order.kind==='goToPoint'||order.kind==='playAnim'||order.kind==='lookAt'||order.kind==='clearLookAt'||order.kind==='followRoute'||order.kind==='duck'||
   order.kind==='enterCar'||order.kind==='leaveCar'||order.kind==='carTempAction'||order.kind==='carDriveToCoord'||
   order.kind==='lookAtPoint'||order.kind==='die'||order.kind==='diveAndGetUp'||order.kind==='fallAndGetUp'||order.kind==='jump'||order.kind==='mobilePhone'||order.kind==='followNodeRoute'||order.kind==='gotoPed'||order.kind==='chat'||order.kind==='stayInSamePlace'||order.kind==='gunAt'&&(!!order.point||order.target!==undefined);}
  /** Only the task being executed, never a later step of the sequence. */
@@ -267,6 +267,7 @@ export class PlayerScriptTasks{
    case 'jetpack':if(this.world.startJetpack?.())this.running={kind:'jetpack'};break;
    case 'jump':if(body.onFoot)this.running={kind:'jump',forceClimb:order.forceClimb,started:false};break;
    case 'standStill':this.running={kind:'standStill',remaining:order.seconds};break;
+   case 'say':order.speak();break;
    case 'pickUpObject':order.take();break;
    case 'stayInSamePlace':this.stayInSamePlace=order.state;break;
    // The script's degrees clockwise from north are the renderer's yaw plus half a turn.

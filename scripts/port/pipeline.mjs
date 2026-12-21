@@ -18,8 +18,8 @@ import {dirname,join,resolve} from 'node:path';
 
 const root=process.cwd(),args=process.argv.slice(2);
 const option=name=>{const i=args.indexOf(name);return i<0?undefined:args[i+1];};
-const stage=args[0]??'all',missions=args.find((a,i)=>i>0&&/^(story|\d+(,\d+)*)$/.test(a)&&args[i-1]!=='--seconds');
-const seconds=option('--seconds')??'300';
+const stage=args[0]??'all',missions=args.find((a,i)=>i>0&&/^(story|blocks|\d+(,\d+)*)$/.test(a)&&args[i-1]!=='--seconds');
+const seconds=option('--seconds')??(missions==='blocks'?'4':'300');
 const ref=resolve(option('--ref')??process.env.GTA_REVERSED??join(root,'..','gta-reversed','gta-reversed'));
 const run=(command,argv,env={})=>{const r=spawnSync(command,argv,{stdio:'inherit',env:{...process.env,...env}});if(r.status!==0)process.exit(r.status??1);};
 
@@ -33,9 +33,9 @@ function ensureReference(){
 function engine(){ensureReference();run('node',['scripts/port/engine-census.mjs','--ref',ref]);}
 function census(){ensureReference();run('node',['scripts/port/census.mjs','--ref',ref,...(args.includes('--offline')?['--offline']:[])]);}
 function sweep(){
- if(!missions){console.error('pipeline: name the missions to sweep (e.g. 2,11 or story)');process.exit(2);}
+ if(!missions){console.error('pipeline: name the missions to sweep (e.g. 2,11, story or blocks)');process.exit(2);}
  // The sweep is a browser spec: it owns the dev server Playwright starts, so nothing else may hold its port.
- run('npx',['playwright','test','tests/browser/mission-sweep.spec.ts','--project=parallel','--retries=0','--reporter=line'],{SWEEP:missions,SWEEP_SECONDS:seconds,...(args.includes('--bot')?{SWEEP_BOT:'1'}:{})});
+ run('npx',['playwright','test','tests/browser/mission-sweep.spec.ts','--project=parallel','--retries=0','--reporter=line'],{SWEEP:missions,SWEEP_SECONDS:seconds,...(missions==='blocks'?{SWEEP_PLAYER_ONLY:'1'}:{}),...(args.includes('--bot')?{SWEEP_BOT:'1'}:{})});
 }
 function report(){
  const censusFile=join(root,'docs','port','census.json'),sweepFile=join(root,'artifacts','port','sweep.json');

@@ -1,9 +1,11 @@
-import {test,expect} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 import {writeFileSync} from 'node:fs';
 import {endStoryMission} from './freeRoam';
 test('ZERO4 original obstacle clearing and recorded route',async({page})=>{
- test.setTimeout(650000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:120000});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:90000});await endStoryMission(page);
- await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling();m.runtime.loadAndLaunchMission(74);(window as any).__zero4Skip=setInterval(()=>{if(m.runtime.game.cutscene.running)g.skipCutscene?.();},250);});
+ test.setTimeout(scenarioTimeout(650000));const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:120000});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:90000});await endStoryMission(page);
+ await recordScenario(page,74,'RC helicopter staged at pickups and targets with original magnet and bombs');
+ await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling();m.runtime.loadAndLaunchMission(74);(window as any).__zero4Skip=setInterval(()=>{if(!(window as any).__recordScenario&&m.runtime.game.cutscene.running)g.skipCutscene?.();},250);});
  await page.waitForFunction(()=>{const m=(window as any).__game.missionForProfiling(),t=m.runtime.active.find((s:any)=>s.thread.name==='ZERO4')?.thread;return m.remote.inRemoteMode&&m.playerControl&&t?.locals.getInt32(35*4,true)===1&&m.runtime.world.groundZFor3DCoord(-973.759,1077.152,1355)>1335;},undefined,{timeout:150000});
  const before=await page.evaluate(()=>{clearInterval((window as any).__zero4Skip);const g=(window as any).__game,m=g.missionForProfiling();m.runtime.world.freezeVehiclePosition(m.remote.vehicle,true);return{money:g.sim.money,car:m.remote.vehicle,cj:m.runtime.world.pedPosition(1)};});const all:any[]=[];
  const checkpoint=async(point:{x:number;y:number;z:number})=>page.evaluate(({point,car})=>{const m=(window as any).__game.missionForProfiling(),v=m.vehicles.entity(car),p={x:point.x,y:point.z,z:-point.y};v.body.setTranslation(p,true);v.body.setNextKinematicTranslation(p);v.body.setLinvel({x:0,y:0,z:0},true);}, {point,car:before.car});

@@ -1,28 +1,30 @@
-import {expect,test,type Page} from '@playwright/test';
+import {expect,type Page} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 import {endStoryMission} from './freeRoam';
 import {missionBotTick} from './missionBot';
 
 for(const escortsNearby of [false,true]){
  const ending=escortsNearby?'after defeating the nearby escorts':'after escaping the escorts at the pier';
  test(`MUSIC3 returns control at the rendezvous, starts the pursuit, and passes ${ending}`,async({page},info)=>{
- test.setTimeout(210000);
+ test.setTimeout(scenarioTimeout(210000));
  const errors:string[]=[];
  page.on('pageerror',error=>errors.push(error.message));
  await page.goto('/');
  await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click();
  await endStoryMission(page);
+ if(!escortsNearby)await recordScenario(page,33,'Staged parking, convoy and pier positions with scripted driver, passenger and pursuit tasks');
  await page.evaluate(`window.__missionBotTick=${missionBotTick.toString()}`);
  await page.evaluate(()=>(window as any).__game.missionForProfiling().runtime.loadAndLaunchMission(33));
 
  let car=0;
- const deadline=Date.now()+55000;
+ const deadline=Date.now()+scenarioTimeout(55000);
  while(!car&&Date.now()<deadline){
   const state=await page.evaluate(()=>{
    const game=(window as any).__game,{runtime}=game.missionForProfiling();
    const thread=runtime.active.find(({thread}:any)=>thread.name==='MUSIC3')?.thread;
    const convoy=thread?.locals.getInt32(73*4,true);
    if(convoy&&thread.locals.getInt32(142*4,true)===1&&runtime.world.pedVehicle(1)===convoy)return {car:convoy};
-   if(runtime.game.cutscene.running){game.skipCutscene();return {};}
+   if(runtime.game.cutscene.running){if(!(window as any).__recordScenario)game.skipCutscene();return {};}
    return {action:(window as any).__missionBotTick(.35)?.action};
   });
   car=state.car??0;

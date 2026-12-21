@@ -1,8 +1,9 @@
-import {expect,test} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 import {endStoryMission} from './freeRoam';
 
 test('CASINO6 escorts Rosenberg through the abattoir and registers the mission pass',async({page},testInfo)=>{
- test.setTimeout(240000);
+ test.setTimeout(scenarioTimeout(240000));
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.goto('/');
  await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
@@ -13,6 +14,7 @@ test('CASINO6 escorts Rosenberg through the abattoir and registers the mission p
   // The opening mission can leave a terrain transfer in flight when the test ends it.
   return scene.area===0&&!scene.terrainPause&&!scene.savedTransfer&&!scene.installingScene&&(!scene.cutscene||scene.cutscene==='none');
  },undefined,{timeout:45000,polling:100});
+ await recordScenario(page,90,'Staged CJ and Rosenberg at travel endpoints and cleared hostile actors via killPed. Interior escort tasks run in the script');
  await page.evaluate(()=>{
   const game=(window as any).__game,mission=game.missionForProfiling();
   mission.runtime.loadAndLaunchMission(90);
@@ -24,7 +26,7 @@ test('CASINO6 escorts Rosenberg through the abattoir and registers the mission p
  });
  await expect.poll(()=>page.evaluate(()=>{
   const {game,mission,runtime,thread,local}=(window as any).__casinoEscort();
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   const brief=runtime.game.messages.briefs?.[0]?.key;
   if(!mission.playerControl||brief!=='CAS6_10'||!mission.peds.entity(local(39)))
    return JSON.stringify({command:thread?.currentInstruction?.name,brief,scene:game.sceneForProfiling()});
@@ -32,12 +34,12 @@ test('CASINO6 escorts Rosenberg through the abattoir and registers the mission p
   runtime.world.setPedCoordinates(1,967.313,2161.154,10.5);
   runtime.world.setPedCoordinates(local(39),969,2161.154,10.5);
   return 'at the abattoir entrance';
- }),{timeout:60000,intervals:[200,300,450]}).toBe('at the abattoir entrance');
+ }),{timeout:scenarioTimeout(60000),intervals:[200,300,450]}).toBe('at the abattoir entrance');
  await page.waitForFunction(()=>{
   const {game,mission,runtime,local}=(window as any).__casinoEscort();
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   return runtime.game.currentArea===1&&mission.playerControl&&local(41)>=1;
- },undefined,{timeout:45000,polling:100});
+ },undefined,{timeout:scenarioTimeout(45000),polling:100});
  const trace=()=>page.evaluate(()=>{
   const {mission,runtime,local}=(window as any).__casinoEscort(),escort=local(39);
   // Stage the witness fight. The escort then runs the original movement and arrival checks on its own.

@@ -24,9 +24,11 @@ test('a script rider fires its Tec-9 at a car-relative point, spends its ammo, a
   const at=body.translation();
   w.givePedWeapon(h,32,3);w.setPedAccuracy(h,100);
   w.givePedScriptedTask(h,{kind:'driveBy',targetPed:-1,targetVehicle:t,x:.25,y:0,z:0,radius:25,type:4,rightHandCarSeat:true,fireRate:100},op);
-  return {type:w.pedActiveWeapon(h).type,ammo:w.pedWeaponAmmo(h,32),aim:{x:at.x,y:at.y,z:at.z-.25}};
+  return {status:w.scriptTaskStatus(h,op),type:w.pedActiveWeapon(h).type,ammo:w.pedWeaponAmmo(h,32),aim:{x:at.x,y:at.y,z:at.z-.25}};
  },{h:rider,c:made.car,t:made.target,op:DRIVE_BY});
- expect(arm).toMatchObject({type:32,ammo:3});
+ expect(arm).toMatchObject({status:0,type:32,ammo:3});
+ const taskStatus=()=>page.evaluate(([h,op])=>(window as any).__game.missionForProfiling().runtime.world.scriptTaskStatus(h,op),[rider,DRIVE_BY]);
+ await expect.poll(taskStatus).toBe(1);
  const armedAt=await page.evaluate(()=>(window as any).__game.gameTimeMs() as number);
  await page.waitForFunction(start=>(window as any).__game.gameTimeMs()-start>1000,armedAt);
  expect(await page.evaluate(h=>(window as any).__game.missionForProfiling().peds.entity(h).driveBy.shots,rider)).toBe(0);
@@ -54,6 +56,7 @@ test('a script rider fires its Tec-9 at a car-relative point, spends its ammo, a
   body.setTranslation(away,true);body.setNextKinematicTranslation(away);
  },made.target);
  await expect.poll(()=>page.evaluate(h=>!!(window as any).__game.missionForProfiling().peds.entity(h).driveBy,rider)).toBe(false);
+ await expect.poll(taskStatus).toBe(7);
  expect(await shooting()).toBe(false);
  const faults:string[]=[];page.on('console',m=>{if(m.type()==='error'&&m.text().includes('scriptDriveBys'))faults.push(m.text());});
  const victim=await page.evaluate(({x,y})=>(window as any).__game.missionForProfiling().peds.create(4,'MALE01',{x:x+20,y,z:-100}),made.at);

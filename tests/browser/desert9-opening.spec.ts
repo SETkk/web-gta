@@ -1,7 +1,8 @@
-import {expect,test} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 
 test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>{
- test.setTimeout(150000);
+ test.setTimeout(scenarioTimeout(150000));
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>localStorage.setItem('web-gta.progress.v1',JSON.stringify({
   version:1,cityUnlocked:3,ownedProperties:[['3411,20245',80000]],
@@ -16,6 +17,7 @@ test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>
   return s?.player.grounded&&!s.terrainHold&&s.fadeAlpha===0&&Math.abs(s.player.position.x-429)<2&&
    m?.runtime.active.some(({thread}:any)=>thread.name==='DESERT');
  },undefined,{timeout:30000});
+ await recordScenario(page,80,'Saved airstrip contact and staged boarding approach, selected the issued satchel and used keyboard combat');
  await page.evaluate(()=>{
   const g=(window as any).__game,{world,globals,game}=g.missionForProfiling().runtime;
   const recordings=game.carRecordingVehicles;
@@ -65,12 +67,12 @@ test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>
   const m=(window as any).__game.missionForProfiling();
   return m.runtime.game.cutscene.running&&m.runtime.missionLocals.getInt32(68*4,true)===21;
  },undefined,{timeout:30000});
- await page.keyboard.press('Enter',{delay:150});
+ if(!process.env.SWEEP_SCENARIO_DIR)await page.keyboard.press('Enter',{delay:150});
  await page.waitForFunction(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),{game,missionLocals}=m.runtime;
   const bike=g.fleet()?.occupiedBike;
   return missionLocals.getInt32(68*4,true)===2&&m.playerControl&&!game.widescreenOn&&bike?.modelId===461&&bike.scriptAirResistance!==undefined;
- },undefined,{timeout:30000});
+ },undefined,{timeout:scenarioTimeout(30000)});
  const chase=()=>page.evaluate(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),{game,missionLocals,world}=m.runtime;
   const id=missionLocals.getInt32(34*4,true),plane=m.vehicles.entity(id),bike=g.fleet()?.occupiedBike;
@@ -121,28 +123,47 @@ test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>
  expect(handoff).toMatchObject({dynamic:true,slot:-1,released:true});
  expect(handoff.positionError).toBeLessThan(.001);
  expect(handoff.velocityError).toBeLessThan(.001);
+ // A full opening can leave CJ unarmed after the bike handoff.
+ // Select the script-issued charge before pressing fire.
+ if(process.env.SWEEP_SCENARIO_DIR){
+  await page.evaluate(()=>{
+   const world=(window as any).__game.missionForProfiling().runtime.world;
+   if(!world.pedHasWeapon(1,39))throw new Error('Missing script-issued satchel');
+   world.setPedCurrentWeapon(1,39);
+  });
+  await page.waitForFunction(()=>{
+   const g=(window as any).__game;
+   return g.weapons().inventory.selected===39&&!g.state().terrainHold&&g.state().player.grounded;
+  },undefined,{timeout:15000});
+ }
  await page.evaluate(()=>(window as any).__game.turnPlayer(0));
  await page.keyboard.press('ControlLeft',{delay:130});
  await page.waitForFunction(()=>{
   const weapons=(window as any).__game.weapons();
   return weapons.snapshot().satchels===1&&weapons.inventory.selected===40;
- });
+ },undefined,{timeout:15000});
  await page.keyboard.press('KeyE',{delay:140});
  await page.waitForFunction(()=>(window as any).__game.weapons().inventory.selected===0);
 
  let fell=false,gotUp=false;
- const walkTo=async(x:number,z:number,radius=.35)=>{
+ const walkTo=async(x:number,z:number,radius=.35,followGuard=false)=>{
   await page.keyboard.down('KeyW');
   try{
    const deadline=Date.now()+33000;
    while(Date.now()<deadline){
-    const state=await page.evaluate(({x,z,radius})=>{
+    const state=await page.evaluate(({x,z,radius,followGuard})=>{
      const g=(window as any).__game,m=g.missionForProfiling(),{world,missionLocals}=m.runtime;
+     // The guard moves after each hit. Aim for his current location,
+     // including when the chase takes him back up the aisle.
+     if(followGuard){
+      const at=m.peds.positionOf(missionLocals.getInt32(44*4,true));
+      if(at){x=at.x;z=-at.y;}
+     }
      const p=g.sim.player.position,distance=Math.hypot(x-p.x,z-p.z);
      if(distance>radius&&g.sim.knockdown===0)g.turnPlayer(Math.atan2(x-p.x,z-p.z));
      return {distance,barrelHit:missionLocals.getInt32(113*4,true)>0,fall:world.pedIsPlayingAnim(1,'KO_SKID_FRONT'),
       getUp:world.pedIsPlayingAnim(1,'GETUP'),alive:g.sim.player.health>0,errors:m.gaveUp};
-    },{x,z,radius});
+    },{x,z,radius,followGuard});
     expect(state.errors).toEqual([]);
     expect(state.alive).toBe(true);
     fell||=state.barrelHit&&state.fall;
@@ -169,7 +190,7 @@ test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>
  for(let attempt=0;attempt<12;attempt++){
   const target=await guard();
   if(target.health<=0)break;
-  await walkTo(target.x,target.z,1.08);
+  await walkTo(target.x,target.z,1.08,true);
   await page.evaluate(({x,z})=>{
    const g=(window as any).__game,p=g.sim.player.position;
    g.turnPlayer(Math.atan2(x-p.x,z-p.z));
@@ -183,6 +204,11 @@ test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>
   return m.runtime.missionLocals.getInt32(173*4,true)===2&&g.weapons().inventory.selected===46;
  },undefined,{timeout:5000});
 
+ // A guard can land a hit during the full fight. Check the escape
+ // against the health CJ actually has when he picks up the parachute.
+ const escapeHealth=process.env.SWEEP_SCENARIO_DIR
+  ?await page.evaluate(()=>(window as any).__game.sim.player.health):100;
+ expect(escapeHealth).toBeGreaterThan(0);
  // Return through the center aisle and down the rear ramp to trigger the script's detonation.
  await walkTo(318,-983.6);
  await walkTo(315.75,-983.6);
@@ -204,7 +230,7 @@ test('Stowaway runs the convoy, cargo bay, and parachute escape',async({page})=>
    health:g.sim.player.health,proofs:g.sim.playerProofs,widescreen:game.widescreenOn,sprintDisabled:game.playerInfo.sprintDisabled,
    failed:m.gaveUp,skipped:[...m.skipped.values()].filter((entry:any)=>entry.thread==='DESERT9')};
  },undefined,{timeout:20000}).then(handle=>handle.jsonValue());
- expect(passed).toEqual({stage:7,chute:0,money:20000,health:100,widescreen:false,sprintDisabled:false,
+ expect(passed).toEqual({stage:7,chute:0,money:20000,health:escapeHealth,widescreen:false,sprintDisabled:false,
   proofs:{bullet:false,fire:false,explosion:false,collision:false,melee:false},failed:[],skipped:[]});
  await page.waitForFunction(()=>(window as any).__game.missionForProfiling().runtime.globals.getInt32(1513*4,true)===1);
  await page.keyboard.press('ControlLeft',{delay:190});

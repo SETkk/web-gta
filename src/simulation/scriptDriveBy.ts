@@ -25,6 +25,8 @@ type DriveByFirePose={matrix:Matrix4;boundsMin:Vec3;boundsMax:Vec3};
 type PillionFirePose=DriveByFirePose&{clip:PillionDriveByClip};
 type DriveByGun={rounds:number;reload:number;burstLeft:number;toShot?:number};
 export interface ScriptDriveBy {
+ /** An attached shooter has a script timer instead of a passenger window or an abort radius. */
+ attachedSeconds?:number;
  target:DriveByTarget;radius:number;fireRate:number;style:number;
  /** The seat flag and the independently selected firing face. */
  side:DriveBySide;aimSide?:DriveByFace;carAim?:Vec3;gun:DriveByGun;gunType?:number;seconds:number;aimPoint?:{x:number;y:number;z:number};shots:number;shotAge?:number;shotThisStep:boolean;
@@ -159,7 +161,9 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
  if(d.finished)return;
  const body=car.car.body;
  // CTaskSimpleGangDriveBy::ProcessPed ends the task before target resolution or burst timing.
- if(info.fire!=='instant'||(shooter?.health??100)<1||car.disposed||!body.isValid()||!canLeanOut(car,shooter?.seat)){
+ const attached=d.attachedSeconds!==undefined;
+ if(info.fire!=='instant'||(shooter?.health??100)<1||car.disposed||!body.isValid()||
+    (attached?d.seconds>=d.attachedSeconds!:!canLeanOut(car,shooter?.seat))){
   d.firing=false;
   d.finished=true;
   return;
@@ -194,7 +198,9 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
  let clear=true;
  if(!live){
   // AITarget (0x627600): abort range is only an exit test after the ped has been strictly inside it.
-  if(dist<d.radius)d.reachedAbortRange=true;
+  if(attached){
+   if(!entity){d.finished=true;return;}
+  }else if(dist<d.radius)d.reachedAbortRange=true;
   else if(d.reachedAbortRange&&dist>d.radius){d.finished=true;return;}
   if(entity&&entity.health<=0){d.finished=true;return;}
   // HasClearLineOfSight (0x621B10): only entity targets cast a building ray; keep the answer until the next check.
@@ -250,7 +256,9 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
    ?world.pedShotPosition?.(target.handle)??aim:aim;
   const pillion=world.pillionFirePose?.(shooter),carPose=!pillion&&d.aimSide?world.carFirePose?.(shooter,scriptDriveByCarClip(d)):undefined;
   const pose=pillion||carPose,lateral=d.aimSide==='left'||d.aimSide==='right',shotSide=d.aimSide==='left'?-1:1;
-  const muzzle=pose?new Vector3(...info.fireOffset).applyMatrix4(pose.matrix):lateral&&d.style===4
+  // Attached gunmen stand at their script offsets. Never fire from a
+  // door of the carrier, which may be an aircraft without a usable seat.
+  const muzzle=attached?new Vector3(origin.x,origin.y+.5,origin.z):pose?new Vector3(...info.fireOffset).applyMatrix4(pose.matrix):lateral&&d.style===4
    ?new Vector3(p.x+right.x*shotSide,p.y+.75,p.z+right.z*shotSide):window;
   const source=pillion?driveByRayOrigin(muzzle,aim,p,q,pillion,pillion.clip==='pass_driveby_lhs'||pillion.clip==='pass_driveby_rhs',
    pillion.clip==='pass_driveby_lhs'||pillion.clip==='pass_driveby_bwd')
@@ -273,7 +281,7 @@ export function stepScriptDriveBy(d:ScriptDriveBy,car:WorldCar|WorldBike,info:Na
   world.onShot?.(muzzle,end,info.type,!!shot||!!tyre);
   const finish=shot&&!tyre?world.prepareBulletImpact?.(shot,end,info.type,direction,shooter):undefined;let accepted=false;
   if(tyre)tyre.car.burstTyre(tyre.wheel,true,'ped');
-  else if(shot?.collider.handle===world.sim.playerCollider.handle)accepted=world.canDamagePlayer?.(shooter,info.type)!==false&&world.sim.damagePlayer(info.damage,false,{weapon:info.type,from:{x:muzzle.x,z:muzzle.z},piece:shot.pedPiece,friendly:world.friendlyWithPlayer?.(shooter)});
+  else if(shot?.collider.handle===world.sim.playerCollider.handle)accepted=world.canDamagePlayer?.(shooter,info.type)!==false&&world.sim.damagePlayer(info.damage,false,{weapon:info.type,from:{x:muzzle.x,z:muzzle.z},piece:shot.pedPiece,friendly:world.friendlyWithPlayer?.(shooter)},shooter&&{ped:shooter.damageSource??shooter});
   else if(shot){
    const hitCar=cars.find(c=>shot.collider.parent()?.handle===c.car.body.handle);
    if(hitCar){

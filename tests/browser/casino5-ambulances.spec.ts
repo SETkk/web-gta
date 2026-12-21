@@ -1,17 +1,19 @@
-import {expect,test} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
+import {expect} from '@playwright/test';
 import {STAT_CITY_UNLOCKED,STAT_PROGRESS_MADE,STAT_RESPECT_MISSION} from '../../src/engine/ScmGameState';
 import {endStoryMission} from './freeRoam';
 
 test('CASINO5 reveals the hostage, runs its closing scene and registers the mission pass',async({page})=>{
- test.setTimeout(210000);
+ test.setTimeout(scenarioTimeout(210000));
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.goto('/');
- await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:scenarioTimeout(60000)});
  await endStoryMission(page);
  await page.waitForFunction(()=>{
   const game=(window as any).__game;
   return game?.state().player.grounded&&!game.state().terrainHold;
- },undefined,{timeout:45000});
+ },undefined,{timeout:scenarioTimeout(45000)});
+ await recordScenario(page,89,'city unlocked, player travel and simulated vehicle hits');
  const initial=await page.evaluate(({city,progress,respect})=>{
   const {runtime}=(window as any).__game.missionForProfiling();
   runtime.game.stats.set(city,3);
@@ -22,12 +24,12 @@ test('CASINO5 reveals the hostage, runs its closing scene and registers the miss
 
  const opening=()=>page.evaluate(()=>{
   const game=(window as any).__game,mission=game.missionForProfiling(),{runtime}=mission;
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   const thread=runtime.active.find(({thread}:any)=>thread.name==='CASINO5')?.thread;
   return {ready:!!thread&&thread.ip-thread.base>=979&&mission.playerControl,animation:runtime.game.animBlocks.hasLoaded('GANGS'),
    references:runtime.game.animBlocks.references('GANGS'),gaveUp:mission.snapshot().gaveUp,skipped:mission.snapshot().skipped};
  });
- await expect.poll(opening,{timeout:40000}).toEqual({ready:true,animation:true,references:1,gaveUp:[],skipped:[]});
+ await expect.poll(opening,{timeout:scenarioTimeout(40000)}).toEqual({ready:true,animation:true,references:1,gaveUp:[],skipped:[]});
 
  // Stage the drive to the native meeting marker. The mission runs its own arrival, dialogue and boarding.
  const vehicle=await page.evaluate(async()=>{
@@ -51,7 +53,7 @@ test('CASINO5 reveals the hostage, runs its closing scene and registers the miss
   return {control:mission.playerControl,vehicle:world.pedVehicle(1),crews,gaveUp:mission.snapshot().gaveUp,skipped:mission.snapshot().skipped};
  });
  const crew={model:416,driver:true,passenger:true,mission:'cruise'};
- await expect.poll(convoy,{timeout:45000}).toEqual({control:true,vehicle,crews:[crew,crew,crew],gaveUp:[],skipped:[]});
+ await expect.poll(convoy,{timeout:scenarioTimeout(45000)}).toEqual({control:true,vehicle,crews:[crew,crew,crew],gaveUp:[],skipped:[]});
 
  // Record a player hit through the vehicle damage system once the mission starts watching the convoy.
  await page.waitForFunction(()=>{
@@ -99,11 +101,15 @@ test('CASINO5 reveals the hostage, runs its closing scene and registers the miss
   await damage(1000);
   await expect.poll(async()=>(await chase()).damage).toBeGreaterThanOrEqual(threshold);
  }
- await page.waitForFunction(()=>{
-  const {runtime}=(window as any).__game.missionForProfiling();
+ // The recovery loop starts while the driver is still getting out.
+ // Wait for the seat before boarding or the closing scene can create
+ // a second driver while the first is still attached to the ambulance.
+ await page.waitForFunction(vehicle=>{
+  const {runtime,peds}=(window as any).__game.missionForProfiling();
   const thread=runtime.active.find(({thread}:any)=>thread.name==='CASINO5')?.thread;
-  return !!thread&&thread.ip-thread.base>=8780;
- });
+  const offset=thread&&thread.ip-thread.base;
+  return offset>=8780&&offset<9817&&!peds.seatTaken(vehicle,'driver');
+ },rescuedAmbulance);
  // Stage boarding and the delivery drive at the native drop-off. The closing scene runs at its own pace.
  await page.evaluate(vehicle=>{
   const {world}=(window as any).__game.missionForProfiling().runtime;
@@ -115,7 +121,7 @@ test('CASINO5 reveals the hostage, runs its closing scene and registers the miss
   return {passed:runtime.game.missionPassedKey,active:runtime.active.some(({thread}:any)=>thread.name==='CASINO5'),
    control:mission.playerControl,progress:runtime.game.stats.get(progress),respect:runtime.game.stats.get(respect),
    gaveUp:mission.snapshot().gaveUp,skipped:mission.snapshot().skipped};
- },{progress:STAT_PROGRESS_MADE,respect:STAT_RESPECT_MISSION}),{timeout:75000}).toEqual({
+ },{progress:STAT_PROGRESS_MADE,respect:STAT_RESPECT_MISSION}),{timeout:scenarioTimeout(75000)}).toEqual({
   passed:'CASINO5',active:false,control:true,progress:initial.progress+1,respect:initial.respect+5,gaveUp:[],skipped:[],
  });
  expect(errors).toEqual([]);

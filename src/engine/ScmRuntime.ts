@@ -1,3 +1,4 @@
+import {androidMissionOrders} from './androidMissionOrders';
 import {wholeFrameMs} from '../core/nativeTimeStep';
 import {MISSION_AUDIO_COUNT} from './ScmMissionAudio';
 import {requireAsset} from '../assets/binary';
@@ -183,7 +184,8 @@ export class ScmRuntime {
   const offset=source.offsets[missionId];
   this.scriptSpace.set(source.file.subarray(offset,offset+MISSION_SCRIPT_SIZE),MAIN_SCRIPT_SIZE);
   new Uint8Array(this.missionLocals.buffer).fill(0);
-  this.start(MAIN_SCRIPT_SIZE,[],{base:MAIN_SCRIPT_SIZE,mission:true});
+  const {thread}=this.start(MAIN_SCRIPT_SIZE,[],{base:MAIN_SCRIPT_SIZE,mission:true});
+  thread.missionOrders=androidMissionOrders(missionId,source.file.subarray(offset,source.offsets[missionId+1]));
   this.game.alreadyRunningAMissionScript=true;
   // LoadAndLaunchMissionInternal ends any trip skip on offer: CGameLogic::ClearSkip(false).
   this.world?.clearSkip?.();

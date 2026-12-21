@@ -315,3 +315,27 @@ test('timed passenger tasks respect CJ’s seat and claim an empty seat only onc
  expect(await frontPassenger()).toBe(front);
  expect(errors).toEqual([]);
 });
+
+test('automatic passenger warps reserve distinct seats and honor pending boarding requests',async({page})=>{
+ test.setTimeout(170000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
+ await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded,undefined,{timeout:60000});
+ await endStoryMission(page);
+ const made=await page.evaluate(async()=>{
+  const m=(window as any).__game.missionForProfiling(),p=m.runtime.world.pedPosition(1);
+  const car=m.vehicles.create(400,{x:p.x+10,y:p.y,z:p.z},0);
+  await m.vehicles.whenSettled(car);
+  return {car,riders:[0,1,2,3].map(i=>m.peds.create(4,'MALE01',{x:p.x+4,y:p.y+i,z:p.z}))};
+ });
+ await page.waitForFunction(({riders})=>riders.every(h=>(window as any).__game.missionForProfiling().peds.entity(h)),made);
+ const seats=await page.evaluate(({car,riders})=>{
+  const m=(window as any).__game.missionForProfiling(),w=m.runtime.world;
+  for(const [i,h] of riders.entries()){
+   if(i<2)w.givePedScriptedTask(h,{kind:'enterCarAsPassenger',vehicle:car,time:-2,seat:i*2},0x05ca);
+   w.warpPedIntoCarAsPassenger(h,car,-1);
+  }
+  return riders.map(h=>m.peds.rideOf(h)?.seat??null);
+ },made);
+ expect(seats).toEqual([0,2,1,null]);
+});

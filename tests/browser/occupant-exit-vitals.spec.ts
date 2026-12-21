@@ -28,7 +28,22 @@ for(const kind of ['traffic','gang left','gang right'])test(`wounded ${kind} occ
  }
  const wounded=await page.evaluate(kind=>{const g=(window as any).__game,car=g.__exitWoundedCar,w=g.weapons(),targets=w.seatedPeds().filter((t:any)=>t.car===car);for(const target of targets)w.damageSeated(target,target.seat?40:25,22,false,3,'ped');g.police().law.setLevel(0);const d=g.traffic().driverOf(car),gang=g.driveby().units.find((u:any)=>u.car===car),models=kind==='traffic'?[d.model]:[gang.driver,gang.shooter.model],health=kind==='traffic'?[d.vitals.health]:[gang.driverHealth,gang.shooterHealth];g.__exitExpectedModels=models.map((model:any)=>typeof model==='number'?g.pedestrians().catalog.modelNames[model]:model);return {models:g.__exitExpectedModels,health};},kind);
  expect(wounded.health.every((health:number)=>health>0&&health<100)).toBe(true);await page.locator('canvas.world').click({position:{x:400,y:300}});
- await page.evaluate(side=>{const g=(window as any).__game,car=g.__exitWoundedCar,t=car.car.body.translation(),h=car.heading(),k=side==='right'?-1:1;g.placePlayer(t.x+k*Math.cos(h)*2.6,t.y-.5,t.z-k*Math.sin(h)*2.6);},kind==='gang right'?'right':'left');await page.waitForTimeout(1200);await page.keyboard.press('KeyF');
+ // Traffic models differ in length and seat offset. Use the entry system's
+ // stand point so the approach begins beside the requested door.
+ const side=kind==='gang right'?'right':'left';
+ await page.waitForFunction(side=>{
+  const g=(window as any).__game;
+  return !!g.carEntry().doorPoint(g.__exitWoundedCar,side);
+ },side,{timeout:15000});
+ await page.evaluate(side=>{
+  const g=(window as any).__game,car=g.__exitWoundedCar,centre=car.car.body.translation();
+  const door=car.worldPoint(g.carEntry().doorPoint(car,side)),dx=door.x-centre.x,dz=door.z-centre.z;
+  const scale=.8/Math.hypot(dx,dz),x=door.x+dx*scale,z=door.z+dz*scale,y=g.groundAt(x,z,door.y+4);
+  if(y===null)throw Error('Missing ground beside the car door');
+  g.placePlayer(x,y,z);
+ },side);
+ await page.waitForFunction(()=>(window as any).__game.state().player.grounded);
+ await page.keyboard.press('KeyF');
  await page.waitForFunction(()=>{const g=(window as any).__game;return [...g.carEntry().populationExits()].some((p:any)=>p.car===g.__exitWoundedCar);},undefined,{timeout:15000});
  await page.waitForFunction(()=>{const g=(window as any).__game;return g.carEntry().phase==='seated'&&g.carEntry().npcPoses().every((p:any)=>p.pose.car!==g.__exitWoundedCar);},undefined,{timeout:45000});
  await page.waitForFunction(count=>{const g=(window as any).__game,t=g.__exitWoundedCar.car.body.translation();const out=g.pedestrians().people.filter((p:any)=>!g.__exitOldPedIds.includes(p.id)&&g.__exitExpectedModels.some((model:string)=>model.toLowerCase()===(typeof p.modelRef==='number'?g.pedestrians().catalog.modelNames[p.modelRef]:p.modelRef).toLowerCase())&&Math.hypot(p.actor.player.position.x-t.x,p.actor.player.position.z-t.z)<16);g.__exitWoundedPeople=out;return out.length===count;},kind==='traffic'?1:2,{timeout:15000});

@@ -4,6 +4,28 @@ import {endStoryMission} from './freeRoam';
 
 const state=(page:Page)=>page.evaluate(()=>(window as any).__game.state());
 
+test('Just Business exits area 18 onto the adjacent plaza at the same height',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click();
+ await endStoryMission(page);
+ const move=(area:number,x:number,y:number,z:number)=>page.evaluate(({area,x,y,z})=>{
+  const {runtime:r}=(window as any).__game.missionForProfiling();
+  r.world.setPlayerControl(0,false);
+  r.game.currentArea=area;
+  r.world.setPedAreaVisible(1,area);
+  r.world.setPedCoordinates(1,x,y,z);
+ },{area,x,y,z});
+ await move(18,1725.93,-1638.37,19.22);
+ await expect.poll(async()=>(await state(page)).lighting.area,{timeout:45000}).toBe(18);
+ await expect.poll(async()=>(await state(page)).player.grounded,{timeout:15000}).toBe(true);
+ // Both locations are within the same streaming radius and height band.
+ await move(0,1696.34,-1666.9,19.2);
+ await expect.poll(async()=>(await state(page)).lighting.area,{timeout:15000}).toBe(0);
+ await expect.poll(async()=>(await state(page)).player.grounded,{timeout:15000}).toBe(true);
+ expect((await state(page)).following?.enabled).toBe(true);
+});
+
 // A script's SET_AREA_VISIBLE and SET_CHAR_COORDINATES take CJ between an interior and the street without a door, as
 // INTRO2 takes him out of the pizza place to Sweet's car: CStreaming loads what CGame::currArea names round him, so the
 // browser swaps its one window for the new place and he stands on its ground. A cutscene's area set while he waits

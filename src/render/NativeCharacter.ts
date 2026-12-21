@@ -380,6 +380,29 @@ export class NativeCharacter {
   private throwBasePose?:PoseTransition;
   private outgoingThrowPose?:PoseTransition;
   private reactionBlendPose?:PoseTransition;
+  // TAXIODD's passenger gestures use an independent clock and upper-body tracks.
+  // A delayed animation load must not reinstate a cancelled or replaced gesture.
+  private secondaryRequest?:object;
+  private secondary?:{binding:ReturnType<typeof bindAnimation>;name:string;time:number;end:number;loop:boolean;blendSpeed:number};
+  private secondaryBlendPose?:PoseTransition;
+  get secondaryName(){return this.secondary?.name;}
+  get secondaryDuration(){return this.secondary?.binding.duration;}
+  get secondaryProgress(){
+    const slot=this.secondary,duration=this.secondaryDuration;
+    if(!slot||!duration)return undefined;
+    return slot.loop?(slot.time%duration)/duration:Math.min(1,slot.time/duration);
+  }
+  clearSecondary(){this.secondaryRequest=this.secondary=undefined;}
+  async playSecondary(clip:{name:string;loop:boolean;hold:boolean;seconds:number;blendSpeed:number},load:Promise<NativeAnimation|undefined>){
+    const request=this.secondaryRequest={};
+    this.secondary=undefined;
+    const animation=await load;
+    if(request!==this.secondaryRequest||!animation)return;
+    const name=clip.name.toLowerCase();
+    const binding=bindAnimation(this.source.model,this.owner.root,withoutForeignTracks(this.source.model,animation));
+    const end=clip.loop||clip.hold?clip.seconds:Math.min(clip.seconds,animation.duration);
+    this.secondary={name,binding,time:0,end,loop:clip.loop,blendSpeed:clip.blendSpeed};
+  }
   installReactions(clips:Record<string,NativeAnimation>,upperBody=false) {
     for(const [name,source] of Object.entries(clips)){
       const own=withoutForeignTracks(this.source.model,source);
@@ -400,6 +423,10 @@ export class NativeCharacter {
   }
   /** Named animations use the same clock on foot and in a vehicle. */
   stepReaction(dt:number){
+    if(this.secondary){
+      this.secondary.time+=dt;
+      if(this.secondary.time>=this.secondary.end)this.clearSecondary();
+    }
     const reaction=this.reaction;if(!reaction)return;
     if(reaction.forwardBlend!==undefined)reaction.forwardBlend=Math.min(1,reaction.forwardBlend+(reaction.hitTask?BE_HIT_BLEND_RATE:FIGHT_ATTACK_BLEND_RATE)*dt);
     if(!this.reactionPaused&&!reaction.stopped)reaction.time+=dt*reaction.speed;
@@ -458,6 +485,16 @@ export class NativeCharacter {
   /** The root's X (to the right) and Y (ahead) movement a reaction clip extracts between two of its times: the moving
    * shift CAnimBlendAssociation hands the ped for a clip that moves it. Nothing for a clip not installed. */
   reactionClipMotion(name:string,from:number,to:number){const motion=this.reactions.get(name)?.rootMotion;return motion?motion.delta(from,to,false,new Vector3()):new Vector3();}
+  /** Read the same interval stepReaction will advance. A held pose,
+   * pause or script seek must not accumulate distance of its own. */
+  scriptedReactionMotion(dt:number,lockX:boolean,lockY:boolean){
+    const r=this.reaction;
+    if(!r||r.stopped||this.reactionPaused)return;
+    const motion=this.reactions.get(r.name)?.rootMotion;
+    if(!motion)return;
+    const delta=motion.delta(r.time,Math.min(r.end,r.time+dt*r.speed),r.loop,new Vector3());
+    return {x:lockX?delta.x:0,y:lockY?delta.y:0};
+  }
   /** RpAnimBlend updates the association's blend first, then extracts its weighted forward velocity. */
   private forwardReactionStep(dt:number){
     const r=this.reaction;
@@ -710,6 +747,7 @@ export class NativeCharacter {
     this.ikClockMs+=dt*1000;this.ikFrameMs+=dt*1000;this.stepHeading=sim.player.heading;
     this.stepAimLook(dt*1000);
     this.aimBlend=this.weaponPose&&!lowered?Math.min(1,this.aimBlend+8*dt):Math.max(0,this.aimBlend-(this.weaponPose&&lowered?4:8)*dt);
+    if(sim.player.health<=0&&this.secondaryRequest)this.clearSecondary();
     this.stepReaction(dt);
     this.landingFootContacts = undefined;
     // CTaskComplexInAirAndLand makes no land task after a climb or into water: the swim (and the climb, resetAirborne)
@@ -1084,6 +1122,14 @@ export class NativeCharacter {
         blend===undefined&&reaction.keepMovingLegs&&this.source.playerBody&&this.movingOnFoot?this.isUpperBodyTarget:undefined);
       if(blend!==undefined)base?.apply(blend);
       if(fade&&outgoing)this.outgoingThrowPose?.apply(1-fade.remaining);
+    }
+    const gesture=this.secondary;
+    if(gesture&&!this.gettingHit){
+      const blend=gesture.blendSpeed>0?Math.min(1,gesture.time*gesture.blendSpeed):1;
+      const base=blend<1?(this.secondaryBlendPose??=new PoseTransition(this.transitionTargets())):undefined;
+      base?.capture();
+      gesture.binding.sample(gesture.time,gesture.loop,false,this.isUpperBodyTarget);
+      base?.apply(blend);
     }
     if(weaponPoseAllowed){
       const reload=this.weaponReload;

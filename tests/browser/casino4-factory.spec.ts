@@ -1,18 +1,20 @@
-import {expect,test} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
+import {expect} from '@playwright/test';
 import {STAT_CITY_UNLOCKED,STAT_PROGRESS_MADE,STAT_RESPECT_MISSION} from '../../src/engine/ScmGameState';
 import {endStoryMission} from './freeRoam';
 
 test('CASINO4 boards both passengers, starts the chase and registers the mission pass',async({page},info)=>{
- test.setTimeout(210000);
+ test.setTimeout(process.env.SWEEP_SCENARIO_DIR?510000:210000);
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.goto('/');
- await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:scenarioTimeout(60000)});
  await endStoryMission(page);
  await page.waitForFunction(()=>{
   const game=(window as any).__game;
   return game?.state().player.grounded&&!game.state().terrainHold;
- },undefined,{timeout:45000});
+ },undefined,{timeout:scenarioTimeout(45000)});
 
+ await recordScenario(page,88,'city unlocked, player travel, replacement car and staged pursuit damage');
  const initial=await page.evaluate(stats=>{
   const {runtime}=(window as any).__game.missionForProfiling();
   runtime.game.stats.set(stats.city,3);
@@ -22,10 +24,10 @@ test('CASINO4 boards both passengers, starts the chase and registers the mission
  },{city:STAT_CITY_UNLOCKED,respect:STAT_RESPECT_MISSION,progress:STAT_PROGRESS_MADE});
  await page.waitForFunction(()=>{
   const game=(window as any).__game,mission=game.missionForProfiling(),{runtime}=mission;
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   const thread=runtime.active.find(({thread}:any)=>thread.name==='CASINO4')?.thread;
   return mission.playerControl&&thread?.locals.getInt32(48*4,true)===1;
- },undefined,{timeout:50000,polling:150});
+ },undefined,{timeout:scenarioTimeout(50000),polling:150});
  // Stage only the drive to the shipped factory marker. The mission runs its own arrival and streaming waits.
  await page.evaluate(()=>{
   const {world}=(window as any).__game.missionForProfiling().runtime;
@@ -33,7 +35,7 @@ test('CASINO4 boards both passengers, starts the chase and registers the mission
  });
  const factory=()=>page.evaluate(()=>{
   const game=(window as any).__game,mission=game.missionForProfiling(),{runtime}=mission;
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   const thread=runtime.active.find(({thread}:any)=>thread.name==='CASINO4')?.thread;
   return {
    stage:thread?.locals.getInt32(47*4,true),arrived:thread?.locals.getInt32(49*4,true),
@@ -44,7 +46,7 @@ test('CASINO4 boards both passengers, starts the chase and registers the mission
    position:runtime.world.pedPosition(1),gaveUp:mission.snapshot().gaveUp,skipped:mission.snapshot().skipped,
   };
  });
- await expect.poll(factory,{timeout:40000,intervals:[200,400]}).toMatchObject({
+ await expect.poll(factory,{timeout:scenarioTimeout(40000),intervals:[200,400]}).toMatchObject({
   stage:1,arrived:1,requested:true,modelReady:true,colt45:true,explicitColt45:0,playerControl:true,grounded:true,wanted:0,gaveUp:[],skipped:[],
  });
  await expect(page.locator('.screen-fade')).toHaveCSS('opacity','0',{timeout:5000});
@@ -105,7 +107,7 @@ test('CASINO4 boards both passengers, starts the chase and registers the mission
   const mission=(window as any).__game.missionForProfiling();
   const thread=mission.runtime.active.find(({thread}:any)=>thread.name==='CASINO4')?.thread;
   return mission.snapshot().gaveUp.length||mission.playerControl&&(thread?.locals.getInt32(51*4,true)??0)>=1;
- },undefined,{timeout:80000,polling:250});
+ },undefined,{timeout:scenarioTimeout(80000),polling:250});
  const chase=()=>page.evaluate(()=>{
   const game=(window as any).__game,mission=game.missionForProfiling(),{runtime}=mission;
   const thread=runtime.active.find(({thread}:any)=>thread.name==='CASINO4')?.thread;
@@ -132,7 +134,7 @@ test('CASINO4 boards both passengers, starts the chase and registers the mission
  await page.keyboard.down('Space');
  try{
   await expect.poll(chase,{timeout:25000,intervals:[200,400]}).toMatchObject({fromPassengerSeat:true,gaveUp:[],skipped:[]});
-  await expect.poll(async()=>(await boarded()).aboard,{timeout:30000,intervals:[200,400]}).toBe(true);
+  await expect.poll(async()=>(await boarded()).aboard,{timeout:scenarioTimeout(30000),intervals:[200,400]}).toBe(true);
  }finally{await page.keyboard.up('Space');}
  await page.screenshot({path:info.outputPath('casino4-snake-farm-chase.png')});
 
@@ -152,11 +154,11 @@ test('CASINO4 boards both passengers, starts the chase and registers the mission
    }
   }
   // Use the normal skip for the closing movie, as for the opening one.
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   return {passed:runtime.game.missionPassedKey,active:!!thread,
    respect:runtime.game.stats.get(stats.respect),progress:runtime.game.stats.get(stats.progress),control:mission.playerControl,
    gaveUp:mission.snapshot().gaveUp,skipped:mission.snapshot().skipped};
- },{respect:STAT_RESPECT_MISSION,progress:STAT_PROGRESS_MADE}),{timeout:75000,intervals:[300,500]}).toEqual({
+ },{respect:STAT_RESPECT_MISSION,progress:STAT_PROGRESS_MADE}),{timeout:process.env.SWEEP_SCENARIO_DIR?300000:75000,intervals:[300,500]}).toEqual({
   passed:'CASINO4',active:false,respect:initial.respect+5,progress:initial.progress+1,control:true,gaveUp:[],skipped:[],
  });
  expect(errors).toEqual([]);

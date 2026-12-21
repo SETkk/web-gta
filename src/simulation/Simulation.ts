@@ -436,7 +436,7 @@ export class Simulation {
   onPlayerPain?: (context: PlayerPainContext) => void;
   damagePlayer(amount: number, bypassArmour = false, event?: { weapon: number; from?: { x: number; z: number }; attackerHandle?: number; fall?: boolean; fight?: MeleeFight; piece?: number;
     /** The damager is a ped CJ is friendly with (CPedIntelligence::IsFriendlyWith, either way round). */ friendly?: boolean;
-    /** CTaskSimplePlayerOnFire's ComputeFireDamage: health only, a CEventDamage only once it kills. */ burning?: boolean }) {
+    /** CTaskSimplePlayerOnFire's ComputeFireDamage: health only, a CEventDamage only once it kills. */ burning?: boolean }, source?:{ped?:unknown;car?:unknown}) {
     // CEventDamage::AffectsPed rejects damage to a dead ped. Repeated hazards
     // must not re-arm the death timer while the player is waiting to respawn.
     if(this.player.health<=0)return false;
@@ -464,6 +464,9 @@ export class Simulation {
     // CPed::m_nLastWeaponDamage: the weapon of a hit that took health (a landing is WEAPON_FALL, a car's knockdown
     // WEAPON_RAMMEDBYCAR), not one armour soaked up.
     if (event && amount > 0) this.lastWeaponDamage = event.weapon;
+    // Keep entity attribution independent of the short-lived hit reactions
+    // and of CLEAR_CHAR_LAST_WEAPON_DAMAGE.
+    if(amount>0)this.lastDamageSource=source;
     const before=Math.fround(this.player.health);
     this.player.health = healthAfterFloat32(before,amount);
     if (this.player.health === 0) { this.deathRemaining = DEATH_RECOVERY_SECONDS; this.player.speed = 0; }
@@ -480,6 +483,7 @@ export class Simulation {
     if(result.health<=0){this.killPlayer();this.player.health=0;}else this.player.health=result.health;
   }
   /** CPed::m_nLastWeaponDamage for the player: -1 until a weapon has taken his health, and after CLEAR_CHAR_LAST_WEAPON_DAMAGE. */
+  lastDamageSource?:{ped?:unknown;car?:unknown};
   lastWeaponDamage = -1;
   /** CTaskComplexDie on the player (TASK_DIE): he dies whatever he is proof against, the task being no damage. */
   killPlayer() {
@@ -1215,6 +1219,7 @@ export class Simulation {
     this.playerBody.setTranslation({ x: this.respawn.x, y: this.respawn.y + 0.9, z: this.respawn.z }, true);
     this.playerBody.setNextKinematicTranslation({ x: this.respawn.x, y: this.respawn.y + 0.9, z: this.respawn.z });
     this.playerCollider.setTranslation(this.playerBody.translation());
+    this.lastDamageSource=undefined;
     this.player.position = { ...this.respawn }; this.player.previous = { ...this.respawn };
     this.player.speed = 0; this.player.verticalSpeed = 0; this.player.grounded = false; this.player.moveBlend = 0; this.player.jumpMomentum = { x: 0, z: 0 };
     this.player.swimming = false; this.player.swimState = 0; this.player.swimBlend = 0; this.resetPlayerBreath(); this.player.swimStopTime = 0; this.player.swimDiveTime = 0; this.player.swimDiveDuration = 1; this.player.swimVel = { x: 0, z: 0 };

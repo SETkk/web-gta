@@ -22,6 +22,28 @@ async function enterAsPassenger(page:Page){
  return handle;
 }
 
+test('repeating the same pillion warp keeps the rider and rejects a different seat',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click();
+ await endStoryMission(page);
+ const bike=await page.evaluate(()=>{
+  const g=(window as any).__game,p=g.state().player.position;
+  return g.missionForProfiling().vehicles.create(522,{x:p.x+4,y:-p.z,z:-100},0);
+ });
+ await page.waitForFunction(h=>!!(window as any).__game.missionForProfiling().vehicles.entity(h),bike);
+ const warp=(seat:number)=>page.evaluate(({bike,seat})=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),world=m.runtime.world;
+  world.warpPedIntoCarAsPassenger(1,bike,seat);
+  return {ride:world.pedVehicle(1),seat:m.vehicles.entity(bike).playerPassengerSeat,collision:g.sim.playerCollider.isEnabled()};
+ },{bike,seat});
+ const aboard={ride:bike,seat:1,collision:false};
+ expect(await warp(0)).toEqual(aboard);
+ expect(await warp(0)).toEqual(aboard);
+ await expect(warp(1)).rejects.toThrow(/passenger seat/);
+ expect(await warp(0)).toEqual(aboard);
+});
+
 test('a passenger gets the moving vehicle radar range and city audio velocity',async({page})=>{
  test.setTimeout(120000);
  const handle=await enterAsPassenger(page);

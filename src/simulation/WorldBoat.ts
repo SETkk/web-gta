@@ -38,7 +38,7 @@ import type {PhysicalProofs} from '../combat/nativePhysicalProofs';
 import {blastBombTimerMs,notePlayerVehicleHarm,playerVehicleDamage,recordVehicleDamage,vehicleRefusesWeaponDamage,type VehicleDamager} from './carDamageHost';
 import {stepBombTimer} from '../vehicle/nativeCarBomb';
 import {nativeBoatDrive} from './nativeBoatDrive';
-import {DEFAULT_CRUISE_SPEED,MISSION_NONE,boatCruiseSpeed,boatGotoCoords,boatStop,steerAIBoat,type BoatPilot} from './nativeBoatAI';
+import {DEFAULT_CRUISE_SPEED,MISSION_NONE,MISSION_GOTOCOORDINATES_ASTHECROWSWIMS,boatCruiseSpeed,boatGotoCoords,boatStop,steerAIBoat,type BoatPilot} from './nativeBoatAI';
 const IDLE_CONTROL_RANGE=150,BOAT_STREAM_RANGE=250,BOAT_CONTROL_FRAMES_PER_SECOND=30;
 /** CBoat::PreRender sets the physical contact brightness to .5 (iOS 0x10045b26c). */
 const BOAT_CONTACT_BRIGHTNESS=.5;
@@ -534,6 +534,29 @@ export class WorldBoat extends DrivableVehicle {
  private autopilot(){return this.pilot??={mission:MISSION_NONE,target:{x:0,y:0,z:0},cruiseSpeed:DEFAULT_CRUISE_SPEED,engineOn:this.engineRunning,physics:false};}
  /** BOAT_GOTO_COORDS: off to (x, y) at the cruise speed, the engine on unless the boat is wrecked (bEngineBroken). */
  tellBoatToGoToCoors(x:number,y:number,z:number){const p=this.autopilot();boatGotoCoords(p,x,y,z,this.wrecked||this.engineBroken,(x,y)=>this.waterLevel?.(x,y));this.engineRunning=p.engineOn;p.physics=true;}
+ /** Scripted drivers also receive TASK_CAR_DRIVE_TO_COORD at sea (SYN5).
+  * Follow the boat pilot, leaving per-frame SET_BOAT_CRUISE_SPEED changes intact. */
+ startCoordinateTask(goal:{x:number;y:number;z:number},o:{cruise:number;throughPoint?:boolean;driverSeated?:()=>boolean}){
+  if(o.cruise>0)this.setBoatCruiseSpeed(o.cruise);
+  this.tellBoatToGoToCoors(goal.x,goal.y,goal.z);
+  const pilot=this.autopilot(),target=pilot.target;
+  let active=true;
+  const owns=()=>active&&!this.disposed&&pilot.target===target&&pilot.mission===MISSION_GOTOCOORDINATES_ASTHECROWSWIMS;
+  const cancel=()=>{
+   if(owns()&&!this.occupied)this.boatStop();
+   active=false;
+  };
+  return {cancel,running:()=>{
+   if(!owns())return false;
+   if(this.wrecked||this.occupied||o.driverSeated?.()===false){cancel();return false;}
+   // Use horizontal distance on water. Waves pitch the hull above and below the waypoint.
+   const p=this.body.translation();
+   if(Math.hypot(p.x-target.x,-p.z-target.y)>=3)return true;
+   if(!o.throughPoint)cancel();
+   active=false;
+   return false;
+  }};
+ }
  /** BOAT_STOP: no mission, the engine off, the cruise speed 0. */
  boatStop(){const p=this.autopilot();boatStop(p);this.engineRunning=false;p.physics=true;}
  /** SET_BOAT_CRUISE_SPEED: the autopilot's cruise speed, whatever the boat is doing. */

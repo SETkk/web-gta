@@ -1,3 +1,4 @@
+import type {MissionOrderRules} from './androidMissionOrders';
 import {createScmDecodeBuffer,decodeScmInstructionInto,type ScmInstruction,type ScmParameter} from '../assets/scm';
 import {requireAsset} from '../assets/binary';
 import {ScmStrings} from './ScmStrings';
@@ -55,6 +56,7 @@ export type ScmScriptedTask=
  |{kind:'standStill';time:number}
  |{kind:'useAtm'}
  |{kind:'shootAtCoord';x:number;y:number;z:number;time:number}
+ |{kind:'say';phrase:number}
  |{kind:'setDecisionMaker';decisionMaker:number}
  |{kind:'chatWithPed';other:number;leadSpeaker:boolean;unknown:number}
  |{kind:'carMission';vehicle:number;targetVehicle:number;missionId:number;cruiseSpeed:number;drivingStyle:number}
@@ -862,7 +864,6 @@ export interface ScmWorldCommands extends ScmCarCheckWorld {
  setCarAsMissionCar?(handle:number):void;
  setCarLightsOn?(handle:number,state:boolean):void;
  swapNearestBuildingModel?(x:number,y:number,z:number,radius:number,fromModelId:number|string,toModelId:number|string):void;
- taskSay?(handle:number,phrase:number):void;
  explodeCarInCutsceneShakeAndBits?(handle:number,shake:boolean,effect:boolean,sound:boolean):void;
  boatStop?(handle:number):void;
  isObjectIntersectingWorld?(handle:number):boolean;
@@ -1238,6 +1239,9 @@ function combineCondition(logical:number,previous:boolean,value:boolean){
  return logical===0?value:logical<=8?previous&&value:previous||value;
 }
 export class ScmThread {
+ /** Native CREATE_CAR and subsequent commands run in one script slice.
+  * Model streaming can suspend the browser between them without a WAIT. */
+ initialCollisionWait?:WeakSet<object>;
  ip:number;name='noname';condition=false;logical=0;wakeTime=0;terminated=false;
  /** m_SceneSkipIP: SKIP_CUTSCENE_START's label, which the thread jumps to when the skip button is pressed. */
  sceneSkipIp?:number;
@@ -1251,6 +1255,7 @@ export class ScmThread {
  usesMissionCleanup=false;thisMustBeTheOnlyMissionRunning=false;deathArrestEnabled=true;doneDeathArrest=false;isTextBlockOverride=false;
  /** The pass registered by this run of the mission script. */
  registeredMissionPass?:string;
+ missionOrders?:MissionOrderRules;
  readonly stack:number[]=[];
  private readonly stackInMain:boolean[]=[];
  /** Non-external scripts always return to their own MAIN space. */
@@ -1382,17 +1387,25 @@ export class ScmThread {
   this.skipPolled=false;
   if(this.sceneSkipIp&&this.host?.world?.isCutsceneSkipButtonBeingPressed?.()){
    this.host.game?.messages.onClearBigMessage?.(1);
-   this.ip=this.target(this.sceneSkipIp);this.sceneSkipIp=undefined;this.wakeTime=0;
+   this.initialCollisionWait=undefined;this.ip=this.target(this.sceneSkipIp);this.sceneSkipIp=undefined;this.wakeTime=0;
   }
   this.host?.beforeCommands?.(this);
   if(nowMs<this.wakeTime)return 'waiting';
   for(let count=0;count<budget;count++){
    const bytes=this.executingMain?this.globalSpace:this.scriptSpace;
    decodeScmInstructionInto(bytes,this.executingMain?this.globals:this.code,this.ip,bytes.length,this.decoded);
+   const adjust=!this.executingMain&&this.missionOrders?.get(this.ip-this.base);
+   if(adjust){
+    try{adjust(this,this.decoded);}
+    catch(error){
+     if(!(error instanceof ScmEntityPending))throw error;
+     this.wakeTime=nowMs>>>0;return 'waiting';
+    }
+   }
    const i:ScmInstruction=this.decoded,op=i.opcode&0x7fff,p=i.parameters;
    let next=i.end;
    if(op===0){/* NOP */}
-   else if(op===1){this.wakeTime=(nowMs+(this.read(p[0],'int')>>>0))>>>0;this.ip=next;return 'waiting';}
+   else if(op===1){this.initialCollisionWait=undefined;this.wakeTime=(nowMs+(this.read(p[0],'int')>>>0))>>>0;this.ip=next;return 'waiting';}
    else if(op===2)next=this.target(this.read(p[0],'int'));
    else if(op>=4&&op<=23||op>=88&&op<=119){
     const kind:NumericKind=op%2===0?'int':'float',rhs=this.read(p[1],kind);

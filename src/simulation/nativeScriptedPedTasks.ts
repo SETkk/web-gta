@@ -10,6 +10,7 @@ import type {ScmScriptedTask} from '../engine/ScmThread';
 export type ScriptedPedOrder=
  /** Ownership changes only when this sequence step runs. */
  |{kind:'pickUpObject';take:()=>void}
+ |{kind:'say';speak:()=>void}
  |{kind:'jetpack'}
  /** CTaskSimpleStandStill: stand where you are. `seconds` is Infinity for the looped form, which never ends. */
  |{kind:'standStill';seconds:number;untilControl?:boolean}
@@ -40,6 +41,7 @@ export type ScriptedPedOrder=
  /** CTaskSimpleRunNamedAnim: a clip from a script's animation block, looped or once (then held on its last frame
   * or let go), for `seconds` when the script gives a time. */
  |{kind:'playAnim';file:string;name:string;loop:boolean;keepLastFrame:boolean;seconds:number;
+  lockX?:boolean;lockY?:boolean;
   finishFade?:boolean;
   giveCPR?:boolean;
   onClipFinished?:()=>void;
@@ -236,6 +238,7 @@ export function scriptedPedOrder(task:ScmScriptedTask,world:ScriptedTaskWorld):S
   // The blend delta and the X and Y root locks are not modelled: the clip replaces the pose at once and the ped stays
   // where it stands. The interruptable bit is kept for the player, whose fall it holds off.
   case 'playAnim':return {kind:'playAnim',file:task.animationFile,name:task.animationName,loop:task.loop,keepLastFrame:task.keepLastFrame,
+   ...(task.lockX&&{lockX:true}),...(task.lockY&&{lockY:true}),
    seconds:task.time>0?task.time/1000:Number.POSITIVE_INFINITY,...task.interruptable?{}:{uninterruptable:true}};
   case 'lookAtPed':return world.ped(task.target)?{kind:'lookAt',target:task.target,seconds:seconds(task.time)}:undefined;
   case 'clearLookAt':return {kind:'clearLookAt'};

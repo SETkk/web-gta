@@ -75,6 +75,8 @@ interface ScriptPed{pedType:number;model?:number|string;position:{x:number;y:num
  animGroup?:string;
  /** CPed::bKeepTasksAfterCleanUp (SET_CHAR_KEEP_TASK). */
  keepTask?:boolean;
+ randomDriver?:boolean;
+ populationOwned?:boolean;
  /** What the script set on the ped that the browser keeps on its body, so that the body built when the ped gets in or
   * out of a car carries it on: CPed is one object in SA, in its car or out of it. */
  accuracy?:number;shootingRate?:number;invulnerable?:boolean;proofs?:ScmPedProofs;
@@ -189,6 +191,7 @@ export class ScmPedPool<Ped>{
  createRandomInCar(vehicle:number,seat:number|'driver'){
   const handle=this.pool.create(()=>this.host.spawnRandomInCar(vehicle,seat));
   const said:ScriptPed={pedType:PED_TYPE_CIVMALE,position:{x:0,y:0,z:0},heading:0,health:DEFAULT_PED_HEALTH,maxHealth:DEFAULT_PED_HEALTH,dead:false};
+  said.randomDriver=seat==='driver';
   this.said.set(handle,said);this.setRide(handle,said,{vehicle,seat});
   return handle;
  }
@@ -361,6 +364,7 @@ export class ScmPedPool<Ped>{
    if(said.proofs)this.host.setProofs(ped,said.proofs);
    if(said.animGroup)this.host.setAnimGroup?.(ped,said.animGroup);
    if(said.weapon&&!said.weapon.holstered)this.host.giveWeapon?.(ped,said.weapon.type,said.weapon.ammo);
+   if(said.populationOwned)this.host.release(ped,true);
    then?.(ped);
   });
  }
@@ -390,6 +394,18 @@ export class ScmPedPool<Ped>{
  delete(handle:number){
   const said=this.said.get(handle);if(said)this.setRide(handle,said,undefined);
   this.pool.delete(handle);this.said.delete(handle);this.borrowed.delete(handle);
+ }
+ /** SCRASH3 gives a released driver a parking sequence. HEIST4
+  * tells a pedestrian to flee immediately after releasing him.
+  * Keep the reference until the world actually removes the actor. */
+ releaseToPopulation(handle:number){
+  const said=this.said.get(handle);
+  if(!said||said.ride&&!said.randomDriver||this.forgetIfGone(handle))return false;
+  if(!said.populationOwned){
+   said.populationOwned=true;
+   this.pool.apply(handle,ped=>this.host.release(ped,!!said.keepTask));
+  }
+  return true;
  }
  /** MARK_CHAR_AS_NO_LONGER_NEEDED: the ped stays for the streamer to reclaim and the script lets go of it. */
  markNoLongerNeeded(handle:number){

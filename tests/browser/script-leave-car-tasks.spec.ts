@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {scmOpcode} from '../../src/engine/scmOpcodes';
 import {endStoryMission} from './freeRoam';
 /** TASK_EVERYONE_LEAVE_CAR (RYDER3, LA1FIN2, WUZI1), TASK_LEAVE_CAR_AND_FLEE (MUSIC3, BCRASH1, STEAL1) and
  * TASK_GOTO_CAR (CAT1, SYN2, STEAL4). */
@@ -28,10 +29,24 @@ test('everyone leaves a car, a rider leaves and flees a point, and a ped goes to
  await w('givePedScriptedTask',-1,{kind:'everyoneLeaveCar',vehicle:car},0x0822);
  await expect.poll(async()=>[await w('pedVehicle',driver),await w('pedVehicle',passenger)],{timeout:30000}).toEqual([undefined,undefined]);
  expect(await page.evaluate(()=>(window as any).__game.__riderDoorSounds)).toEqual([[60],[60]]);
- // Back in, then out and away from a point beside the car: 60 units of safe distance.
- // A ped still being built on foot holds the command a frame, as the runtime would.
- await expect.poll(async()=>{try{await w('warpPedIntoCar',driver,car);return true;}catch{return false;}},{timeout:30000}).toBe(true);
- await expect.poll(()=>w('pedVehicle',driver),{timeout:30000}).toBe(car);
+ // Both rebuilt bodies must abandon their on-foot tasks, including persistent wander.
+ await page.waitForFunction(ids=>ids.every(id=>(window as any).__game.missionForProfiling().peds.entity(id)),[driver,passenger],{timeout:30000});
+ const wander=scmOpcode('TASK_WANDER_STANDARD');
+ for(const actor of [driver,passenger])await w('givePedScriptedTask',actor,{kind:'wanderStandard'},wander);
+ const statuses=()=>Promise.all([driver,passenger].map(id=>w('scriptTaskStatus',id,wander)));
+ await expect.poll(statuses).toEqual([1,1]);
+ await w('taskWarpCharIntoCarAsDriver',driver,car);
+ await w('taskWarpCharIntoCarAsPassenger',passenger,car,0);
+ expect(await statuses()).toEqual([7,7]);
+ await page.waitForFunction(ids=>ids.every(id=>(window as any).__game.missionForProfiling().peds.entity(id)),[driver,passenger],{timeout:30000});
+ expect(await statuses()).toEqual([7,7]);
+ await page.evaluate(({passenger,car,leave,look})=>{
+  const w=(window as any).__game.missionForProfiling().runtime.world;
+  w.givePedScriptedTask(passenger,{kind:'leaveCar',vehicle:car},leave);
+  w.givePedScriptedTask(passenger,{kind:'lookAtPed',target:1,time:3500},look);
+ },{passenger,car,leave:scmOpcode('TASK_LEAVE_CAR'),look:scmOpcode('TASK_LOOK_AT_CHAR')});
+ await expect.poll(()=>w('pedVehicle',passenger),{timeout:30000}).toBeUndefined();
+ // Back out and away from a point beside the car, with 60 units of safe distance.
  const at=await w('vehiclePosition',car) as {x:number;y:number;z:number};
  await w('givePedScriptedTask',driver,{kind:'leaveCarAndFlee',vehicle:car,x:at.x+2,y:at.y,z:at.z},0x0622);
  await expect.poll(()=>w('pedVehicle',driver),{timeout:30000}).toBeUndefined();

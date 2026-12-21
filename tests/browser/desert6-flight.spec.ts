@@ -1,11 +1,12 @@
-import {expect,test,type Page} from '@playwright/test';
+import {expect,type Page} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 import type {ScmCheckpoint} from '../../src/engine/ScmCheckpoints';
 import type {WorldPlane} from '../../src/simulation/WorldPlane';
 
 type Aircraft=ReturnType<WorldPlane['snapshot']>;
 const progressKey='web-gta.progress.v1';
 
-async function boardRustler(page:Page){
+async function boardRustler(page:Page,complete=false){
  await page.addInitScript(key=>{
   if(localStorage.getItem(key))return;
   localStorage.setItem(key,JSON.stringify({version:1,cityUnlocked:3,ownedProperties:[['3411,20245',80000]],
@@ -20,18 +21,19 @@ async function boardRustler(page:Page){
   return s?.player.grounded&&!s.terrainHold&&s.fadeAlpha===0&&Math.abs(s.player.position.x-429)<2&&
    m?.runtime.active.some(({thread}:any)=>thread.name==='DESERT')&&!m.playerOnAMission();
  },undefined,{timeout:30000});
+ if(complete)await recordScenario(page,79,'Saved airstrip contact and staged Rustler flight through the drop and landing');
  await page.evaluate(()=>{
   const g=(window as any).__game,x=327.448,y=2530.095,z=g.groundAt(x,-y,19.81);
   if(z===null)throw new Error('The mission marker has no supporting ground.');
   g.missionForProfiling().runtime.world.setPedCoordinatesNoOffset(1,x,y,z);
  });
  await page.waitForFunction(()=>(window as any).__game.missionForProfiling().runtime.game.cutscene.running);
- await page.keyboard.press('Enter',{delay:150});
+ if(!complete||!process.env.SWEEP_SCENARIO_DIR)await page.keyboard.press('Enter',{delay:150});
  await page.waitForFunction(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),r=m.runtime;
   const plane=m.vehicles.entity(r.missionLocals.getInt32(125*4,true));
   return plane?.modelId===476&&plane.grounded&&m.playerControl&&!r.game.cutscene.running&&g.state().player.grounded;
- });
+ },undefined,{timeout:scenarioTimeout(30000)});
  await page.evaluate(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),r=m.runtime;
   const {x,y,z}=m.vehicles.entity(r.missionLocals.getInt32(125*4,true)).body.translation();
@@ -104,9 +106,9 @@ const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(max,valu
 const pitchOf=({x,y,z,w}:Aircraft['rotation'])=>Math.asin(clamp(2*(w*x-y*z),-1,1));
 
 test('N.O.E. releases its cargo and pays once the Rustler stops on the home runway',async({page})=>{
- test.setTimeout(150000);
+ test.setTimeout(scenarioTimeout(150000));
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
- await boardRustler(page);
+ await boardRustler(page,true);
  const initial=await flight(page),gate=initial.checkpoint?.position;
  expect(initial.checkpoint).toMatchObject({type:3,radius:25});
  expect(initial.timer).toBeGreaterThan(590000);

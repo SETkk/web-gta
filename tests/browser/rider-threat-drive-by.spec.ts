@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {scmOpcode} from '../../src/engine/scmOpcodes';
 import {endStoryMission} from './freeRoam';
 /** TWAR7: OG Loc rides with CJ, hates Freddy's ped type (MISSION1), and the group's decision maker hands the hate to
  * his own, which answers it with TASK_SIMPLE_GANG_DRIVEBY: he sees Freddy and leans out firing (nativeRiderThreat). */
@@ -51,4 +52,36 @@ test('a script passenger drives by at a ped it hates when its decision maker say
  await w('killPed',freddy);
  await expect.poll(async()=>(await threat()).driveBy,{timeout:10000}).toBe(false);
  expect(errors).toEqual([]);
+});
+
+test('seated behavior settings apply before the next sequence step and survive getting out',async({page})=>{
+ test.setTimeout(120000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click();
+ await endStoryMission(page);
+ const car=await page.evaluate(async()=>{
+  const m=(window as any).__game.missionForProfiling(),car=m.vehicles.create(492,{x:2470,y:-1664,z:-100},0);
+  await m.vehicles.whenSettled(car);return car;
+ });
+ const actor=await page.evaluate(car=>(window as any).__game.missionForProfiling().peds.createInCar(7,'FAM1',car,0),car);
+ await page.waitForFunction(h=>(window as any).__game.missionForProfiling().peds.entity(h)?.rider,actor);
+ const seated=await page.evaluate(({actor,opcode})=>{
+  const m=(window as any).__game.missionForProfiling(),w=m.runtime.world,p=m.peds.entity(actor);
+  const dm=m.runtime.game.decisionMakers.load(2,false,false);
+  w.givePedSequence(actor,[
+   {kind:'setDecisionMaker',decisionMaker:dm},{kind:'kindaStayInSamePlace',state:true},
+   {kind:'setIgnoreWeaponRangeFlag',state:true},{kind:'standStill',time:5000},
+  ],false,opcode);
+  return {expected:m.runtime.game.decisionMakers.actualIndex(dm),decision:p.decisionMaker,
+   stay:p.kindaStayInSamePlace,range:p.ignoreWeaponRange,step:w.pedSequenceProgress(actor),seat:p.seat};
+ },{actor,opcode:scmOpcode('PERFORM_SEQUENCE_TASK')});
+ expect(seated).toMatchObject({decision:seated.expected,stay:true,range:true,step:3,seat:0});
+ await page.evaluate(({actor,car})=>{
+  const m=(window as any).__game.missionForProfiling(),w=m.runtime.world,q=m.vehicles.positionOf(car);
+  w.clearPedTasks(actor);w.warpPedFromCarToCoord(actor,q.x+3,q.y,q.z);
+ },{actor,car});
+ await expect.poll(()=>page.evaluate(actor=>{
+  const p=(window as any).__game.missionForProfiling().peds.entity(actor);
+  return {decision:p?.decisionMaker,stay:p?.flags?.kindaStayInSamePlace,range:p?.flags?.ignoreWeaponRange};
+ },actor)).toEqual({decision:seated.expected,stay:true,range:true});
 });
