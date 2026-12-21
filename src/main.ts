@@ -78,9 +78,12 @@ function scriptVehicleSpeed(entity:unknown){
 function scriptVehicleStopped(entity:unknown){
  return (entity as ScriptCar).frozen||scriptVehicleSpeed(entity)<=.5;
 }
+const riderFlags=['canBeShotInVehicle','cantBeDraggedOut','stayInSamePlace','kindaStayInSamePlace','ignoreWeaponRange','stayOnBike'] as const;
+type RiderFlags=Pick<NonNullable<Pedestrian['flags']>,typeof riderFlags[number]>;
+function isRiderFlag(flag:string):flag is keyof RiderFlags{return riderFlags.some(key=>key===flag);}
 /** A ped a script made inside a car. It never walks: it rides where the car goes, and the occupant renderer
  * draws it in its seat. CPopulation::AddPedInCar makes one of these rather than a ped on the ground. */
-interface ScriptRider extends ScriptRiderDamageState{rider:true;model:number|string;car:import('./simulation/WorldCar').WorldCar;
+interface ScriptRider extends ScriptRiderDamageState,RiderFlags{rider:true;model:number|string;car:import('./simulation/WorldCar').WorldCar;
  populationSeat?:PopulationScriptSeat;
  /** TASK_DRIVE_BY: the rider leans out and fires (scriptDriveBy). */
  driveBy?:import('./simulation/scriptDriveBy').ScriptDriveBy;
@@ -91,8 +94,7 @@ interface ScriptRider extends ScriptRiderDamageState{rider:true;model:number|str
  deathExit?:{at:number;task?:ScriptCarTaskHandle};
  arrested?:boolean;
  exitingSeat?:boolean;
- /** bCanBeShotInVehicle (SET_CHAR_CAN_BE_SHOT_IN_VEHICLE), on unless a script turns it off. */
- canBeShotInVehicle?:boolean;cantBeDraggedOut?:boolean;neverTargeted?:boolean;stayInSamePlace?:boolean;stayOnBike?:boolean;
+ neverTargeted?:boolean;
  wantedByPolice?:boolean;
  /** bNoCriticalHits (SET_CHAR_SUFFERS_CRITICAL_HITS off). */
  noCriticalHits?:boolean;
@@ -243,6 +245,13 @@ function vesselSeat(ridden:unknown,seat:'driver'|number){
  if(!(ridden instanceof WorldBoat||ridden instanceof WorldPlane))return undefined;
  const frames=ridden.assets.model?.frames;
  return {vessel:ridden,local:nativeSeatPosition({front:modelDummy(frames,'ped_frontseat'),back:modelDummy(frames,'ped_backseat'),boat:ridden instanceof WorldBoat},seat)};
+}
+// The player and script peds approach the same side of an aircraft.
+function vesselDoorPoint(vessel:WorldPlane|WorldBoat,seat:'driver'|number){
+ const {local}=vesselSeat(vessel,seat)!;
+ const side=local.x<0||local.x===0&&seat==='driver'?-1:1;
+ const at=nativeSeatedPedMatrix(vessel.body.translation(),vessel.body.rotation(),{...local,x:local.x+side}).position;
+ return {x:at.x,y:at.z,z:-at.y};
 }
 /** SET_CAR_COORDINATES and a seated SET_CHAR_COORDINATES both place the
  * base on the requested floor. Solid bicycle tyres extend below the hull. */
@@ -693,9 +702,16 @@ async function boot() {
   };
   const warpPlayerPassenger=(car:unknown,seat:number)=>{
    if(!(isScriptCar(car)||isScriptBike(car)||car instanceof WorldPlane)||car.disposed)return false;
-   if(worldCar?.occupied||fleet?.occupied||fleet?.occupiedBike||fleet?.occupiedBoat||fleet?.occupiedPlane||playerPassenger)return false;
    const chosen=(seat>=0&&seat<=2?seat+1:1) as 1|2|3;
    if(!isScriptCar(car)&&chosen>car.maximumPassengers)return false;
+   // DRUGS1 repeats the pillion placement during the chase. Keep the
+   // existing ride only when both passenger records agree on the seat.
+   if(playerPassenger){
+    if(playerPassenger.car!==car||playerPassenger.seat!==chosen||car.playerPassengerSeat!==chosen)return false;
+    passengerExitPending=false;
+    return true;
+   }
+   if(worldCar?.occupied||fleet?.occupied||fleet?.occupiedBike||fleet?.occupiedBoat||fleet?.occupiedPlane)return false;
    carEntry.cancel();car.setPlayerInAsPassenger(chosen);playerPassenger={car,seat:chosen};return true;
   };
   /** The exit button was pressed in a passenger seat: he gets out once the car is slow enough. */
@@ -910,6 +926,10 @@ async function boot() {
    const m=mission,handle=m?.peds.handleOf(source);return handle!==undefined&&m?[...m.groups.values()].some(g=>g.isMember(1)&&g.isMember(handle)):!!source.follow;
   };
   /** What a script's drive-by rider fires at and through: the player, the cars, the peds, and where its target is. */
+  const attachedPosition=(r:ScriptRider)=>{
+   const body=r.car.car.body,rot=body.rotation(),offset=r.offset!;
+   return new Vector3(offset.x,offset.z,-offset.y).applyQuaternion(new Quaternion(rot.x,rot.y,rot.z,rot.w)).add(body.translation() as Vector3);
+  };
   const scriptDriveByWorld:ScriptDriveByWorld={sim,cars:()=>fleet?.cars??[],random:()=>Math.random(),
    entityTarget:target=>{
     const state=mission?.driveByTarget(target);if(!state)return state;
@@ -929,7 +949,9 @@ async function boot() {
     return view?.hasHitSpheres?view.bonePosition(3):undefined;
    },
    riderPosition:shooter=>{
-    const rider=asRider(shooter),at=rider&&seatedPedMatrix(rider.car,rider.seat)?.position;
+    const rider=asRider(shooter);
+    if(rider?.offset)return attachedPosition(rider);
+    const at=rider&&seatedPedMatrix(rider.car,rider.seat)?.position;
     return at&&{x:at.x,y:at.z,z:-at.y};
    },
    pillionFirePose:shooter=>{
@@ -980,7 +1002,7 @@ async function boot() {
      if(!normal)return undefined;
      return {t:playerHit.t,direct:!!playerDirect,victim:sim.player,hit:(damage,weapon)=>weapons.hitNpcSeatedBullet('player',{point,normal,direction,piece},weapon,()=>{
       const shooter=first?.shooter,wasAlive=sim.player.health>0;
-      const accepted=first?.playerHit?first.playerHit(damage,weapon,piece):scriptDriveByWorld.canDamagePlayer?.(first?.shooter,weapon)!==false&&sim.damagePlayer(damage,false,{weapon,from:{x:from.x,z:from.z},piece,friendly:scriptDriveByWorld.friendlyWithPlayer?.(first?.shooter)});
+      const accepted=first?.playerHit?first.playerHit(damage,weapon,piece):scriptDriveByWorld.canDamagePlayer?.(first?.shooter,weapon)!==false&&sim.damagePlayer(damage,false,{weapon,from:{x:from.x,z:from.z},piece,friendly:scriptDriveByWorld.friendlyWithPlayer?.(first?.shooter)},shooter&&{ped:shooter.damageSource??shooter});
       if(accepted&&wasAlive&&shooter)recordSeatedDamageWitnesses(vehicle,weapon,piece,shooter,playerPassenger?playerPassenger.seat-1:'driver');
       return accepted?(sim.player.health<=0?'killed':'hit'):undefined;
      })};
@@ -1241,13 +1263,14 @@ async function boot() {
   },
   passengerSeat:(vehicle,requested,from)=>{
    const car=mission?.vehicles.entity(vehicle);
-   if(!(isScriptCar(car)||isScriptBike(car))||car.disposed||car.wrecked)return undefined;
+   if(!(isScriptCar(car)||isScriptBike(car)||car instanceof WorldPlane)||car.disposed||car.wrecked)return undefined;
    const body=isScriptCar(car)?car.car.body:car.body;
    if(from&&!carDoorInRange(from,body.translation()))return undefined;
    return availablePassengerSeat(car,requested,isScriptCar(car)?car.scriptPassengerCapacity:car.maximumPassengers,from);
   },
   passengerDoor:(vehicle,seat)=>{
-   const car=mission?.vehicles.entity(vehicle);if(!(isScriptCar(car)||isScriptBike(car))||car.disposed)return undefined;
+   const car=mission?.vehicles.entity(vehicle);if(!(isScriptCar(car)||isScriptBike(car)||car instanceof WorldPlane)||car.disposed)return undefined;
+   if(car instanceof WorldPlane)return vesselDoorPoint(car,seat);
    if(isScriptCar(car)){const local=carEntry.seatDoorPoint(car,seat);return local&&car.worldPoint(local);}
    if(isScriptBike(car)&&seat===0){const local=car.backSeat();return local&&car.worldPoint({...local,x:Math.max(Math.abs(car.assets.collision.bounds.min[0]),Math.abs(car.assets.collision.bounds.max[0]))+.6});}
    return undefined;
@@ -7642,7 +7665,11 @@ async function boot() {
       Math.abs(height-interiorCentre.z)>SCRIPT_INTERIOR_DOOR_HEIGHT||
       Math.hypot(here.x-interiorCentre.x,here.y-interiorCentre.y)>INTERIOR_COLLISION_REACH);
     const inside=scriptInteriorAt(want,{...here,z:height});
-    const area=inside&&(importedScene.area!==want||elsewhere)?want:!inside&&elsewhere?0:undefined;
+    // DRUGS1 exits the atrium onto the adjoining plaza at the same height.
+    // When both CJ and the camera have returned to area 0, the interior
+    // can no longer supply collision or simulate the exterior guards.
+    const street=want===0&&playerAreaCode===0&&importedScene.area!==0;
+    const area=inside&&(importedScene.area!==want||elsewhere)?want:!inside&&(street||elsewhere)?0:undefined;
     if(area===undefined){scriptSceneDirty=false;scriptAreaHold=false;return;}
     // CJ has already moved. A prior outdoor installation must finish before this transfer can start,
     // but gravity must not carry him through the still-unloaded interior meanwhile.
@@ -8613,15 +8640,28 @@ async function boot() {
             m.peds.warpIntoCar(h,handle,seat);
             return true;
            };
+           // VCRASH1 sends the target to a Maverick. Aircraft and boats
+           // have seat dummies but no motorcycle lean or mount geometry.
+           if(entity instanceof WorldPlane||entity instanceof WorldBoat){
+            const vessel=entity;
+            return {
+             alive:()=>m.vehicles.exists(handle)&&!vessel.wrecked,
+             entity:()=>m.vehicles.exists(handle)?scriptVehicleAttackTarget(vessel):undefined,
+             seatFor:seat=>seat==='driver'?(driverIsFree()?'driver':undefined):
+              availablePassengerSeat(vessel,seat,vessel instanceof WorldPlane?vessel.maximumPassengers:1),
+             doorPoint:seat=>vesselDoorPoint(vessel,seat),
+             board,
+            };
+           }
            // A bike (BMX INTRO1's homies ride, and the motorbikes) has a driver's saddle and one pillion, each got on
            // from the side, the jump-on clip's end short of the seat when the clips are in and a unit out otherwise.
            if(!isScriptCar(entity)){
-            const bike=entity as import('./simulation/WorldBike').WorldBike;
-            if(typeof bike.seat!=='function'||!bike.body)return undefined;
+            if(!isScriptBike(entity))return undefined;
+            const bike=entity;
             return {
              alive:()=>m.vehicles.exists(handle)&&!bike.wrecked,
              entity:()=>m.vehicles.exists(handle)?scriptVehicleAttackTarget(bike):undefined,
-             seatFor:seat=>seat==='driver'?(driverIsFree()?'driver':undefined):availablePassengerSeat(bike,seat,isScriptBike(bike)?bike.maximumPassengers:1),
+             seatFor:seat=>seat==='driver'?(driverIsFree()?'driver':undefined):availablePassengerSeat(bike,seat,bike.maximumPassengers),
              doorPoint:(rider,from)=>{
               const seat=bike.seat();if(!seat)return undefined;
               if(rider==='driver'&&!bike.quad)return bikeMount.scriptDriverDoor(bike,seat,from,
@@ -9731,7 +9771,7 @@ async function boot() {
                  },
                  setScriptPedHeading:(ped,degrees)=>{const p=onFoot(ped);if(p){p.actor.player.heading=scriptYaw(degrees);p.actor.player.tilt=undefined;}else{const r=asRider(ped);if(r){r.heading=scriptYaw(degrees);if(r.offset)r.facing=r.heading-r.car.heading();}}},
                  setScriptPedRotation:(ped,x,y,z)=>{const p=onFoot(ped);if(p){p.actor.player.heading=scriptYaw(z);p.actor.player.tilt=scriptTilt(x,y);}},
-                 scriptPedPosition:ped=>{const r=asRider(ped);if(r){const body=r.car.car.body,q=body.translation();if(r.offset){const rot=body.rotation(),p=new Vector3(r.offset.x,r.offset.z,-r.offset.y).applyQuaternion(new Quaternion(rot.x,rot.y,rot.z,rot.w)).add(q as Vector3);return {x:p.x,y:-p.z,z:p.y};}return {x:q.x,y:-q.z,z:q.y};}const q=onFoot(ped)!.actor.player.position;return {x:q.x,y:-q.z,z:q.y+PED_ORIGIN_HEIGHT};},
+                 scriptPedPosition:ped=>{const r=asRider(ped);if(r){const body=r.car.car.body,q=body.translation();if(r.offset){const p=attachedPosition(r);return {x:p.x,y:-p.z,z:p.y};}return {x:q.x,y:-q.z,z:q.y};}const q=onFoot(ped)!.actor.player.position;return {x:q.x,y:-q.z,z:q.y+PED_ORIGIN_HEIGHT};},
                  scriptPedHeading:ped=>{const r=asRider(ped);const yaw=r?r.car.heading()+(r.offset?r.facing??0:0):onFoot(ped)!.actor.player.heading;const degrees=(yaw-Math.PI)*180/Math.PI;return ((degrees%360)+360)%360;},
                  scriptPedMatrix:ped=>{const r=asRider(ped);return r&&!r.offset?seatedPedMatrix(r.car,r.seat):undefined;},
                  scriptPedHeadingRate:ped=>asRider(ped)?.headingChange??onFoot(ped)?.headingChange??7.5,
@@ -9776,20 +9816,35 @@ async function boot() {
                   return !!feet&&pedOriginOnScreen({x:feet.x,y:feet.y+PED_ORIGIN_HEIGHT,z:feet.z});
                  },
                  setScriptPedVisible:(ped,visible)=>{const p=onFoot(ped);if(p)p.hidden=!visible;},
+                 playSecondaryAnimation:(ped,clip)=>{
+                  const view=ped===undefined?render.nativeCharacter:onFoot(ped)?.view;
+                  if(view&&pedestrians)void view.playSecondary(clip,pedestrians.scriptAnimation(clip.file,clip.name));
+                 },
                  giveScriptPedOrder:(ped,order)=>{
                   const p=onFoot(ped);if(p){pedestrians?.giveOrder(p,order);return;}
                   const r=asRider(ped);if(!r)return;
+                  // SYN6 attaches the gunners to the helicopter. Keep their
+                  // timed attacks active for GET_SCRIPT_TASK_STATUS and use
+                  // the rider weapon system for sight, ammunition and hits.
+                  if(r.offset&&order.kind==='killPed'){
+                   const target={kind:'ped' as const,handle:order.target,offset:{x:0,y:0,z:0}};
+                   r.driveBy=newScriptDriveBy(target,Infinity,THREAT_DRIVE_BY_FREQUENCY,false);
+                   r.driveBy.attachedSeconds=order.seconds;
+                   r.groupDriveBy=undefined;
+                  }
                   if(order.kind==='die')scriptRiderDeath(r,gameTimeMs,(file,name)=>pedestrians?.scriptAnimation(file,name)??Promise.resolve(undefined),order.name,order.file);
                   if(order.kind==='threatScanner')r.threatScanner={onFoot:order.onFoot,inCar:order.inCar,duringScriptTask:order.duringScriptTask};
                  },
                  giveScriptPedSequence:(ped,orders,repeat,start)=>{const p=onFoot(ped);if(p)pedestrians?.giveSequence(p,orders,repeat,true,start);},
-                 clearScriptPedTasks:ped=>{const p=onFoot(ped);if(p)pedestrians?.clearTasks(p);},
-                 // A ped in a car holds no on-foot order the browser tracks, so its record is left as it is.
-                 // A ped riding in a car runs none of the tasks the browser carries out on foot.
-                 // A ped riding in a car holds a task only while it drives the car on a CCarAI mission.
+                 clearScriptPedTasks:ped=>{
+                  const p=onFoot(ped);if(p)pedestrians?.clearTasks(p);
+                  const r=asRider(ped);if(r?.driveBy?.attachedSeconds!==undefined)r.driveBy=undefined;
+                 },
                  scriptPedHighestEvent:ped=>onFoot(ped)?.highestEvent,
                  clearScriptPedEvents:()=>{pedestrians?.clearMissionEvents();},
-                 scriptPedHasOrder:ped=>{const p=onFoot(ped);if(p)return pedestrians?.hasScriptTask(p)??false;const r=asRider(ped);return !!r&&r.seat==='driver'&&scriptCars.carTaskRunning(r.car);},
+                 scriptPedHasOrder:ped=>{const p=onFoot(ped);if(p)return pedestrians?.hasScriptTask(p)??false;const r=asRider(ped);
+                  if(r?.driveBy?.attachedSeconds!==undefined)return !r.driveBy.finished&&!r.gone&&r.health>0&&!r.car.wrecked&&!r.car.disposed;
+                  return !!r&&r.seat==='driver'&&scriptCars.carTaskRunning(r.car);},
                  scriptPedDriverVehicle:ped=>{
                   const p=onFoot(ped);if(!p?.vehicleScanner)return;
                   const from=p.actor.player.position;
@@ -9872,6 +9927,7 @@ async function boot() {
                  playerSequenceProgress:()=>playerTasks.progress,
                  scriptPedSequenceProgress:ped=>{const p=onFoot(ped);return p&&pedestrians?pedestrians.sequenceProgress(p):-1;},
                  clearPlayerTasks:(immediately,scriptName)=>{
+                  render.nativeCharacter?.clearSecondary();
                   if(immediately)abortPlayerAttack();
                   // CASINO9's two exit paths converge on the task flush before the Shamal attachment.
                   // A skip can reach it before PLANE_EXIT starts, while the scripted Dodo is still frozen.
@@ -10002,19 +10058,18 @@ async function boot() {
                  // What CPed keeps whichever body the browser builds it as: read off the old as it gets in or out of a car.
                  scriptPedCarried:ped=>{
                   const rider=asRider(ped),foot=onFoot(ped),p=foot??rider;
-                  return p&&{
+                  if(!p)return;
+                  const flags:RiderFlags={};
+                  for(const key of riderFlags)flags[key]=rider?.[key]??foot?.flags?.[key];
+                  return {...flags,
                    pedType:pedTypeName(p),defendMult:p.defendMult,headingChange:p.headingChange,acquaintance:p.acquaintance,
                    decisionMaker:p.decisionMaker,noCriticalHits:p.noCriticalHits,neverTargeted:p.neverTargeted,
-                   canBeShotInVehicle:rider?.canBeShotInVehicle??foot?.flags?.canBeShotInVehicle,
-                   cantBeDraggedOut:rider?.cantBeDraggedOut??foot?.flags?.cantBeDraggedOut,
-                   stayInSamePlace:rider?.stayInSamePlace??foot?.flags?.stayInSamePlace,
-                   stayOnBike:rider?.stayOnBike??foot?.flags?.stayOnBike,
                    renderScorched:p.renderScorched,ranges:p.ranges&&{...p.ranges},threatScanner:p.threatScanner,driveScan:driveScanRefs.get(p),
                    lastDamagedBy:p.lastDamagedBy,lastWeaponDamage:p.lastWeaponDamage,drowned:p.drowned,wantedByPolice:p.wantedByPolice,bulletProofVest:p.bulletProofVest,
                   };
                  },
                  carryScriptPed:(ped,carried)=>{
-                  const kept=carried as {defendMult?:number;headingChange?:number;pedType?:string;acquaintance?:NativeAcquaintance;decisionMaker?:number;noCriticalHits?:boolean;neverTargeted?:boolean;canBeShotInVehicle?:boolean;cantBeDraggedOut?:boolean;stayInSamePlace?:boolean;stayOnBike?:boolean;renderScorched?:boolean;ranges?:ScriptRider['ranges'];threatScanner?:PedThreatScanSettings;driveScan?:DriveScanRef}&Pick<Pedestrian,'lastDamagedBy'|'lastWeaponDamage'|'drowned'|'wantedByPolice'|'bulletProofVest'>;
+                  const kept=carried as RiderFlags&{defendMult?:number;headingChange?:number;pedType?:string;acquaintance?:NativeAcquaintance;decisionMaker?:number;noCriticalHits?:boolean;neverTargeted?:boolean;renderScorched?:boolean;ranges?:ScriptRider['ranges'];threatScanner?:PedThreatScanSettings;driveScan?:DriveScanRef}&Pick<Pedestrian,'lastDamagedBy'|'lastWeaponDamage'|'drowned'|'wantedByPolice'|'bulletProofVest'>;
                   const body=asRider(ped)??onFoot(ped);
                   if(body){
                    body.threatScanner=kept.threatScanner;
@@ -10023,7 +10078,8 @@ async function boot() {
                    body.lastDamagedBy=kept.lastDamagedBy;body.lastWeaponDamage=kept.lastWeaponDamage;body.drowned=kept.drowned;
                    if(kept.driveScan){kept.driveScan.body=body;driveScanRefs.set(body,kept.driveScan);}
                   }
-                  const r=asRider(ped);if(r){r.defendMult=kept.defendMult??r.defendMult;r.headingChange=kept.headingChange??r.headingChange;r.pedType=kept.pedType??r.pedType;r.acquaintance=kept.acquaintance;r.decisionMaker=kept.decisionMaker;r.noCriticalHits=kept.noCriticalHits;r.neverTargeted=kept.neverTargeted;r.canBeShotInVehicle=kept.canBeShotInVehicle;r.cantBeDraggedOut=kept.cantBeDraggedOut;r.stayInSamePlace=kept.stayInSamePlace;r.stayOnBike=kept.stayOnBike;r.renderScorched=kept.renderScorched;r.ranges=kept.ranges;return;}
+                  const r=asRider(ped);if(r){for(const key of riderFlags)r[key]=kept[key];
+                   r.defendMult=kept.defendMult??r.defendMult;r.headingChange=kept.headingChange??r.headingChange;r.pedType=kept.pedType??r.pedType;r.acquaintance=kept.acquaintance;r.decisionMaker=kept.decisionMaker;r.noCriticalHits=kept.noCriticalHits;r.neverTargeted=kept.neverTargeted;r.renderScorched=kept.renderScorched;r.ranges=kept.ranges;return;}
                   // A body on foot keeps the ped type its model gives it, as one the script made on foot has.
                   const p=onFoot(ped);if(!p)return;
                   if(kept.defendMult!==undefined)p.defendMult=kept.defendMult;
@@ -10032,16 +10088,15 @@ async function boot() {
                   if(kept.decisionMaker!==undefined)p.decisionMaker=kept.decisionMaker;
                   if(kept.noCriticalHits!==undefined)p.noCriticalHits=kept.noCriticalHits;
                   if(kept.neverTargeted!==undefined)p.neverTargeted=kept.neverTargeted;
-                  if(kept.canBeShotInVehicle!==undefined)pedestrians?.setFlag(p,'canBeShotInVehicle',kept.canBeShotInVehicle);
-                  if(kept.cantBeDraggedOut!==undefined)pedestrians?.setFlag(p,'cantBeDraggedOut',kept.cantBeDraggedOut);
-                  if(kept.stayInSamePlace!==undefined)pedestrians?.setFlag(p,'stayInSamePlace',kept.stayInSamePlace);
-                  if(kept.stayOnBike!==undefined)pedestrians?.setFlag(p,'stayOnBike',kept.stayOnBike);
+                  for(const key of riderFlags){
+                   const value=kept[key];if(value!==undefined)pedestrians?.setFlag(p,key,value);
+                  }
                   if(kept.renderScorched!==undefined)p.renderScorched=kept.renderScorched;
                   if(kept.ranges)p.ranges=kept.ranges;
                  },
                  setScriptPedFlag:(ped,flag,value)=>{
                   const p=onFoot(ped);if(p)pedestrians?.setFlag(p,flag,value);
-                  else{const r=asRider(ped);if(r&&(flag==='canBeShotInVehicle'||flag==='cantBeDraggedOut'||flag==='stayInSamePlace'||flag==='stayOnBike'))r[flag]=value;}
+                  else{const r=asRider(ped);if(r&&isRiderFlag(flag))r[flag]=value;}
                  },
                  setScriptPickupMoneyPerDay:(handle,money)=>{pickups.patchGenerated(`script:${handle}`,{revenueRate:money});},
                  // bNoCriticalHits is the command's own value inverted.
@@ -10069,7 +10124,7 @@ async function boot() {
                   body.setRotation({x:turned.x,y:turned.y,z:turned.z,w:turned.w},true);
                  },
                  setScriptPedBulletProofVest:(ped,on)=>{const p=onFoot(ped)??asRider(ped);if(p)p.bulletProofVest=on;},
-                 playerAnimTotalTime:animation=>{const view=render.nativeCharacter;return view&&(view.reactionName??'').toLowerCase()===animation.toLowerCase()?(view.reactionDuration(view.reactionName!)??0)*1000:undefined;},
+                 playerAnimTotalTime:animation=>{const view=render.nativeCharacter;if(view?.secondaryName===animation.toLowerCase())return (view.secondaryDuration??0)*1000;return view&&(view.reactionName??'').toLowerCase()===animation.toLowerCase()?(view.reactionDuration(view.reactionName!)??0)*1000:undefined;},
                  scriptPedAnimTotalTime:(ped,animation)=>{
                   const p=onFoot(ped);if(p)return pedestrians?.animTotalTime(p,animation);
                   const clip=scriptRiderClip(ped,animation);return clip&&clip.duration*1000;
@@ -10137,7 +10192,7 @@ async function boot() {
                   return state&&state.duration>0?scriptRiderClipTime(state.clip,state.duration,gameTimeMs)/state.duration:undefined;
                  },
                  setScriptPedAnim:(ped,animation,change)=>{if(ped===undefined){if(render.nativeCharacter)setCharacterAnim(render.nativeCharacter,animation,change);return;}const p=onFoot(ped);if(p)pedestrians?.setAnim(p,animation,change);},
-                 playerAnimProgress:animation=>{const view=render.nativeCharacter;return view&&(view.reactionName??'').toLowerCase()===animation.toLowerCase()?view.reactionProgress:undefined;},
+                 playerAnimProgress:animation=>{const view=render.nativeCharacter;if(view?.secondaryName===animation.toLowerCase())return view.secondaryProgress;return view&&(view.reactionName??'').toLowerCase()===animation.toLowerCase()?view.reactionProgress:undefined;},
                  stopPedSpeech:ped=>{sound.nativeEngine?.stopPedSpeech(ped);},
                  pedSpeechPlaying:ped=>sound.nativeEngine?.pedSpeechPlaying(ped)??false,
                  sayPedContext:(phrase,position,ped,forceAudible,frontEnd)=>{
@@ -10161,6 +10216,8 @@ async function boot() {
                  scriptPedLastWeaponDamage:ped=>(onFoot(ped)??asRider(ped))?.lastWeaponDamage??-1,
                  clearScriptPedLastWeaponDamage:ped=>{const p=onFoot(ped)??asRider(ped);if(p)p.lastWeaponDamage=-1;},
                  clearScriptPedLastDamagedBy:ped=>{const p=onFoot(ped)??asRider(ped);if(p)p.lastDamagedBy=undefined;},
+                 playerLastDamagedBy:()=>sim.lastDamageSource,
+                 clearPlayerLastDamagedBy:()=>{sim.lastDamageSource=undefined;},
                  playerLastWeaponDamage:()=>sim.lastWeaponDamage,
                  clearPlayerLastWeaponDamage:()=>{sim.lastWeaponDamage=-1;},
                  // CUpsideDownCarCheck::IsCarUpsideDown; a vehicle without the car's wheel contacts is judged by its up alone.
@@ -10204,7 +10261,7 @@ async function boot() {
                  entryTarget:ped=>{
                   if(ped!==undefined){
                    const order=onFoot(ped)?.order;
-                   if(order?.kind==='enterCar')return {handle:order.vehicle,approaching:order.waitingSeat===undefined};
+                   if(order?.kind==='enterCar')return {handle:order.vehicle,seat:order.seat,approaching:order.waitingSeat===undefined};
                    if(order?.kind==='standStill'&&order.boardingVehicle!==undefined)return {handle:order.boardingVehicle,approaching:false};
                    return;
                   }
@@ -10243,7 +10300,7 @@ async function boot() {
                  playScriptRiderClip:(ped,o)=>{
                   const rider=asRider(ped);if(!rider)return;
                   const clip:NonNullable<ScriptRider['clip']>={name:o.name.toLowerCase(),started:gameTimeMs,loop:o.loop,hold:o.hold,seconds:o.seconds};rider.clip=clip;
-                  void (pedestrians?.loadScriptAnimation(o.file,o.name)??Promise.resolve(undefined)).then(animation=>{if(rider.clip!==clip)return;if(!animation){clip.failed=true;return;}clip.animation=animation;clip.started=gameTimeMs;},()=>{clip.failed=true;});
+                  void (pedestrians?.scriptAnimation(o.file,o.name)??Promise.resolve(undefined)).then(animation=>{if(rider.clip!==clip)return;if(!animation){clip.failed=true;return;}clip.animation=animation;clip.started=gameTimeMs;},()=>{clip.failed=true;});
                  },
                  scriptRiderClipDone:ped=>{
                   const rider=asRider(ped),clip=rider?.clip;if(!rider||!clip||clip.failed){if(rider)rider.clip=undefined;return true;}
@@ -10663,11 +10720,11 @@ async function boot() {
                  setPlayerFrozen:frozen=>{sim.playerFrozen=frozen;},
                  playerInWater:()=>sim.player.swimming,
                  playerInAir:()=>!sim.player.grounded&&!sim.player.swimming,
-                 playerIsPlayingAnim:animation=>(render.nativeCharacter?.reactionName??'').toLowerCase()===animation.toLowerCase(),
+                 playerIsPlayingAnim:animation=>render.nativeCharacter?.secondaryName===animation.toLowerCase()||(render.nativeCharacter?.reactionName??'').toLowerCase()===animation.toLowerCase(),
                  // The player's m_nAreaCode: the browser draws him wherever the camera is, so it is kept, not acted on.
                  // SetCharAreaVisible on the player to the normal world: the door stack is emptied (CEntryExitManager's
                  // ms_entryExitStackPosn = 0) and CTimeCycle::StopExtraColour(0).
-                 setPlayerArea:area=>{playerAreaCode=area;if(area===0){entryExits?.clearStack();localLighting.stopExtraColour(false);}},
+                 setPlayerArea:area=>{if(playerAreaCode!==area)scriptSceneDirty=true;playerAreaCode=area;if(area===0){entryExits?.clearStack();localLighting.stopExtraColour(false);}},
                  setPlayerProofs:proofs=>{sim.playerProofs={...proofs};},
                  usePedMobilePhone:(ped,start)=>{if(ped==='player'||onFoot(ped))phoneFor(ped).use(start);if(ped==='player'&&!start)playerTasks.stopPhone(playerTaskBody());},
                  explodeScriptPedHead:ped=>{const p=onFoot(ped);if(!p)return;const q=p.actor.player.position;
@@ -10943,6 +11000,7 @@ async function boot() {
                  // The script's (x, y, z) is the renderer's (x, z, -y).
                  driveScriptVehicleTo:(car,goal,o)=>{if(isScriptDrivable(car))scriptCars.gotoCoords(car,{x:goal.x,y:goal.z,z:-goal.y},o);},
                  startScriptVehicleCoordinateTask:(car,goal,o,driver)=>{
+                  if(car instanceof WorldBoat)return car.startCoordinateTask(goal,o);
                   if(isScriptDrivable(car))return scriptCars.startCoordinateTask(car,{x:goal.x,y:goal.z,z:-goal.y},{
                    ...o,targetBlocked:goal=>{const rider=asRider(driver());if(!rider)return false;const ref=driveScanRefs.get(rider);return !!ref?.scan?.blocked(ref,car,toNative(goal));},
                   });
@@ -11171,7 +11229,14 @@ async function boot() {
                  // weapon he had (m_nSavedWeapon, m_nTurretAmmo), is given this one with 30000 rounds (none for fists)
                  // and has it chosen.
                  attachPlayerToVehicle:(car,offset,side,limit,weapon)=>{
-                  if(worldCar?.occupied||fleet?.occupied||fleet?.occupiedBike||fleet?.occupiedBoat||fleet?.occupiedPlane||playerPassenger||!attachedBody(car))return false;
+                  if(worldCar?.occupied||fleet?.occupied||fleet?.occupiedBike||fleet?.occupiedBoat||fleet?.occupiedPlane||!attachedBody(car))return false;
+                  // WUZI5 transfers CJ from the cabin to the gun mount on
+                  // the same aircraft. Release his seat before pinning him.
+                  if(playerPassenger){
+                   if(playerPassenger.car!==car)return false;
+                   leavePassengerSeat(true);
+                   passengerExitPending=false;
+                  }
                   const inv=weapons.inventory,previous=playerAttached;
                   const saved=attachSavedWeapon(previous);playerAttached={car,offset:{...offset},side:side&3,limit,savedWeapon:saved.weapon,savedAmmo:saved.ammo};
                   carEntry.cancel();sim.playerCollider.setEnabled(false);

@@ -481,7 +481,7 @@ export interface ScmMissionWorld {
  /** TASK_COMPLEX_ENTER_CAR_AS_DRIVER/_AS_PASSENGER or GO_TO_CAR_DOOR_AND_STAND_STILL active: a script ped's, or the player's
   * (undefined ped). */
  /** Script orders carry a handle. A vehicle picked on the street may still need one. */
- entryTarget?(ped:unknown|undefined):({handle:number}|{entity:unknown;model:number})&{approaching:boolean}|undefined;
+ entryTarget?(ped:unknown|undefined):({handle:number;seat?:number|'driver'}|{entity:unknown;model:number})&{approaching:boolean}|undefined;
  /** vehicles.ide's class of a vehicle model (CVehicleModelInfo::m_nVehicleClass), or undefined for none. */
  vehicleModelClass?(model:number):string|undefined;
  /** The index of the task a ped's script sequence is on, -1 without one (a single task is none). */
@@ -545,7 +545,7 @@ export interface ScmMissionWorld {
  setScriptPedRelationship(ped:unknown,relationship:number,pedType:number):void;
  clearScriptPedRelationship(ped:unknown,relationship:number,pedType:number):void;
  clearScriptPedRelationships(ped:unknown,relationship:number):void;
- setScriptPedFlag(ped:unknown,flag:'notAllowedToDuck'|'stayInCarOnJack'|'doesntDropWeaponsWhenDead'|'getOutUpsideDownCar'|'bleeding'|'drownsInWater'|'neverLeavesGroup'|'canBeShotInVehicle'|'cantBeDraggedOut'|'loadsCollision'|'stayInSamePlace'|'kindaStayInSamePlace'|'deathPickupsPersist'|'targetPriority'|'stayOnBike'|'upperBodyDamageAnimsOnly',value:boolean):void;
+ setScriptPedFlag(ped:unknown,flag:'notAllowedToDuck'|'stayInCarOnJack'|'doesntDropWeaponsWhenDead'|'getOutUpsideDownCar'|'bleeding'|'drownsInWater'|'neverLeavesGroup'|'canBeShotInVehicle'|'cantBeDraggedOut'|'loadsCollision'|'stayInSamePlace'|'kindaStayInSamePlace'|'ignoreWeaponRange'|'deathPickupsPersist'|'targetPriority'|'stayOnBike'|'upperBodyDamageAnimsOnly',value:boolean):void;
  /** UPDATE_PICKUP_MONEY_PER_DAY reaching the drawn pickup. */
  setScriptPickupMoneyPerDay?(handle:number,moneyPerDay:number):void;
  setScriptPedCriticalHits(ped:unknown,suffers:boolean):void;
@@ -691,6 +691,8 @@ export interface ScmMissionWorld {
  scriptPedLastWeaponDamage?(ped:unknown):number;
  clearScriptPedLastWeaponDamage?(ped:unknown):void;
  clearScriptPedLastDamagedBy?(ped:unknown):void;
+ playerLastDamagedBy?():{ped?:unknown;car?:unknown;player?:true}|undefined;
+ clearPlayerLastDamagedBy?():void;
  playerLastWeaponDamage?():number;
  clearPlayerLastWeaponDamage?():void;
  /** CVehicle::m_nMaxPassengers, and CAutomobile::BurstTyre with its physical effect. */
@@ -733,6 +735,7 @@ export interface ScmMissionWorld {
  /** CPed::m_nFightingStyle and m_nAllowedAttackMoves (GIVE_MELEE_ATTACK_TO_CHAR); `undefined` is the player. */
  setPedFightingStyle?(ped:unknown,style:number,moves:number):void;
  /** TASK_PLAY_ANIM on a ped in a seat: the clip plays where it sits (seconds Infinity for no time of its own). */
+ playSecondaryAnimation?(ped:unknown,clip:{file:string;name:string;loop:boolean;hold:boolean;seconds:number;blendSpeed:number}):void;
  playScriptRiderClip?(ped:unknown,clip:{file:string;name:string;loop:boolean;hold:boolean;seconds:number}):void;
  /** Whether the seated clip is over: its time out, or a clip not looping at its end, or one that could not load. */
  scriptRiderClipDone?(ped:unknown):boolean;
@@ -1074,7 +1077,7 @@ const HAND_SIGNAL_PED_TYPES:ReadonlySet<number>=new Set([7,8,9,11,14]);
 /** MODEL_BMOCHIL and MODEL_HOTDOG (eModelID). */
 const MODEL_BMOCHIL=168,MODEL_HOTDOG=588;
 /** COMMAND_TASK_USE_ATTRACTOR and COMMAND_TASK_PLAY_ANIM_SECONDARY, the task records those commands leave. */
-const TASK_USE_ATTRACTOR_COMMAND=0x74C,TASK_PLAY_ANIM_SECONDARY_COMMAND=0xA1A;
+const TASK_USE_ATTRACTOR_COMMAND=0x74C;
 const WAIT_FOR_SCRIPT_ATTRACTOR_ACTION:ScmScriptedTask={kind:'standStill',time:-1};
 /** CREATE_SWAT_ROPE's opcode, the task record its ped's rope ride is kept under. */
 const CREATE_SWAT_ROPE_COMMAND=0x0503;
@@ -1099,8 +1102,6 @@ const tiltDegrees=(axis:{x:number;y:number;z:number},upZ:number)=>{
  return upZ>=0?degrees:(degrees>=0?180-degrees:-180-degrees);
 };
 const CAR_TASKS:ReadonlySet<ScmScriptedTask['kind']>=new Set(['carDriveToCoord','carTempAction','carDriveWander','carMission','drivePointRouteAdvanced','leaveCar','leaveAnyCar','leaveCarImmediately']);
-/** Orders that only set something and are over at once, with nothing for them to act on while the ped sits in a car. */
-const IN_SEAT_OVER_AT_ONCE:ReadonlySet<ScriptedPedOrder['kind']>=new Set(['lookAt','clearLookAt','lookAtPoint','decisionMaker','kindaStayInSamePlace','ignoreWeaponRange']);
 /** Where a runner's task stands: held by the ped, waited out in the seat, waiting for the ped to be rebuilt (then the
  * task to begin), or getting in at the wheel before the drive. */
 type SeatedRide=NonNullable<ReturnType<ScmPedPool<unknown>['rideOf']>>;
@@ -1121,7 +1122,7 @@ type RunnerStep=
  |{kind:'scriptedAttractor';slot:number}
  |{kind:'objectPickupBounds';object:number}
  |{kind:'objectPickup';object:number;stage:'approach'|'turn'|'lift';plan:ReturnType<typeof nativeObjectPickupPlan>;elapsed:number;lift?:ReturnType<typeof nativeObjectPickupLift>;attached:boolean;collision:boolean};
-type ScriptTaskRecord={opcode:number;status:number;wander:boolean};
+type ScriptTaskRecord={opcode:number;status:number;wander:boolean;driveBy?:ScriptCarTaskHandle};
 type ScriptAttractorUse={ped:number;arrivedStep:number;approach?:readonly ScmScriptedTask[]}&
  ({deferred:true;record?:ScriptTaskRecord}|{deferred:false;record:ScriptTaskRecord});
 type ScriptAttractor=ScriptedAttractorScan&{slot:number;handle:number;active:boolean;heading:number;sequenceIndex:number;pedTypes:number[]};
@@ -1592,7 +1593,10 @@ export class ScmMission {
    // never waits.
    pedIsWaitingForCollision:handle=>handle!==PLAYER_PED_HANDLE&&!!this.world.scriptPedWaitingForCollision?.(this.livePed(handle)),
    // m_bIsStaticWaitingForCollision: a mission car stands static until the world's collision is under it.
-   vehicleIsWaitingForWorldCollision:handle=>this.world.scriptVehicleWaitingForCollision?.(this.liveVehicle(handle))??false,
+   vehicleIsWaitingForWorldCollision:handle=>{
+    const car=this.liveVehicle(handle);
+    return !!this.runtime.currentThread?.initialCollisionWait?.has(car)||!!this.world.scriptVehicleWaitingForCollision?.(car);
+   },
    damagePed:(handle,amount,damageArmour)=>{if(handle===PLAYER_PED_HANDLE)this.host('damagePlayer','DAMAGE_CHAR')(amount,damageArmour);else this.world.damageScriptPed(this.livePed(handle),amount,damageArmour);},
    // CPedIntelligence::SetPedDecisionMakerType, and the fields the rest of this batch names.
    // SetCharDecisionMaker (reversed): the ped wears the slot CTheScripts::GetActualScriptThingIndex gives, -1 for none.
@@ -1759,10 +1763,8 @@ export class ScmMission {
    warpPedIntoCar:(handle,vehicle)=>{this.warpIntoCar(handle,vehicle,'WARP_CHAR_INTO_CAR');},
    // The passenger seat is the one CREATE_CHAR_AS_PASSENGER takes, from the same operand.
    warpPedIntoCarAsPassenger:(handle,vehicle,seat)=>{this.warpIntoCarAsPassenger(handle,vehicle,seat,'WARP_CHAR_INTO_CAR_AS_PASSENGER');},
-   // CTaskSimpleCarSetPedInAsDriver and ...AsPassenger as the ped's primary task: the ped is in at once, so the task
-   // is over by the time the script next asks after it.
-   taskWarpCharIntoCarAsDriver:(handle,vehicle)=>{this.dropRunner(handle);this.warpIntoCar(handle,vehicle,'TASK_WARP_CHAR_INTO_CAR_AS_DRIVER');},
-   taskWarpCharIntoCarAsPassenger:(handle,vehicle,seat)=>{this.dropRunner(handle);this.warpIntoCarAsPassenger(handle,vehicle,seat,'TASK_WARP_CHAR_INTO_CAR_AS_PASSENGER');},
+   taskWarpCharIntoCarAsDriver:(handle,vehicle)=>this.taskWarpIntoCar(handle,vehicle,'driver'),
+   taskWarpCharIntoCarAsPassenger:(handle,vehicle,seat)=>this.taskWarpIntoCar(handle,vehicle,seat),
    // CAutomobile::BlowUpCarCutSceneNoExtras: the blow-up without the havoc and property-damage stat an ordinary
    // one counts for the player (which the host's blow-up does not count either).
    // CAutomobile::BlowUpCarCutSceneNoExtras: "without affecting its surroundings" (a molotov's fire, no blast).
@@ -2058,7 +2060,15 @@ export class ScmMission {
     return seat&&seat.priority>=(foot?.priority??0)?seat.type:foot?.type??0;
    },
    getSoundLevelAtCoords:(handle,x,y,z)=>globalSoundLevel(this.soundEvents,handle===-1?undefined:handle===PLAYER_PED_HANDLE?'player':this.livePed(handle),{x,y,z}),
-   pedIsHoldingObject:(handle,object)=>{if(handle!==PLAYER_PED_HANDLE)this.livePed(handle);return this.heldObjectOf(handle)?.handle===object||this.heldObjectOf(handle,true)?.handle===object;},
+   pedIsHoldingObject:(handle,object)=>{
+    // DRIV2 asks both "whoever holds this box" and "anything held by this
+    // actor". The -1 operand is a wildcard, never an entity to stream.
+    if(handle!==-1&&handle!==PLAYER_PED_HANDLE)this.livePed(handle);
+    for(const item of this.runtime.game.objects.values()){
+     if(item.heldBy&&(object===-1||item.handle===object)&&(handle===-1||item.heldBy.ped===handle))return true;
+    }
+    return false;
+   },
    // TASK_PICK_UP_SECOND_OBJECT and DROP_SECOND_OBJECT: CTaskSimpleHoldEntity on the ped's second partial slot, so a
    // ped holds one object with each (the gym's two dumbbells).
    taskPickUpSecondObject:(handle,task)=>{this.pickUpObject(handle,task,true);},
@@ -2190,7 +2200,7 @@ export class ScmMission {
    // CPed::m_pLastEntityDamage named back in the script's own handles: the player's ped, a ped the script made
    // or a car it made. Something the script never made has no handle to give, so it names nothing.
    pedLastDamagedBy:handle=>{
-    const last=this.world.scriptPedLastDamagedBy(this.livePed(handle));
+    const last=handle===PLAYER_PED_HANDLE?this.world.playerLastDamagedBy?.():this.world.scriptPedLastDamagedBy(this.livePed(handle));
     if(!last)return undefined;
     if(last.player)return {ped:PLAYER_PED_HANDLE};
     const ped=this.peds.damageSourceHandle(last.ped);
@@ -2285,9 +2295,6 @@ export class ScmMission {
    // SET_CAR_AS_MISSION_CAR (unreversed): a random or parked car the script holds becomes a mission vehicle, which the
    // population keeps and the mission's cleanup lets go again.
    setCarAsMissionCar:handle=>{this.host('claimScriptVehicle','SET_CAR_AS_MISSION_CAR')(this.liveVehicle(handle));this.forCleanup(this.cleanupVehicles,handle);},
-   // TASK_SAY gives CTaskSimpleSay with a global speech context: the line is the ped's own speech, and the browser has
-   // only the player's (as SET_CHAR_SAY_CONTEXT); the ped still has to exist.
-   taskSay:handle=>{if(handle!==-1&&handle!==PLAYER_PED_HANDLE)this.livePed(handle);},
    damageVehiclePanel:(handle,panel)=>{this.carComponents(handle)?.damagePanel(panel);},
    vehicleTyreIsBurst:(handle,wheel)=>this.carComponents(handle)?.tyreBurst(wheel)??false,
    // Visibly damaged: crumpled, crumpled and open, or gone.
@@ -2533,7 +2540,10 @@ export class ScmMission {
     else this.host('clearScriptPedLastWeaponDamage','CLEAR_CHAR_LAST_WEAPON_DAMAGE')(this.livePed(handle));
    },
    // The player's own damager is not kept, so there is nothing of his to clear.
-   clearPedLastDamageEntity:handle=>{if(handle!==PLAYER_PED_HANDLE)this.host('clearScriptPedLastDamagedBy','CLEAR_CHAR_LAST_DAMAGE_ENTITY')(this.livePed(handle));},
+   clearPedLastDamageEntity:handle=>{
+    if(handle===PLAYER_PED_HANDLE)this.world.clearPlayerLastDamagedBy?.();
+    else this.host('clearScriptPedLastDamagedBy','CLEAR_CHAR_LAST_DAMAGE_ENTITY')(this.livePed(handle));
+   },
    pedIsSittingInCar:(handle,vehicle)=>handle===PLAYER_PED_HANDLE?this.world.playerPed().sittingInCar&&this.playerCarHandle()===vehicle:this.peds.rideOf(handle)?.vehicle===vehicle,
    // CPed's own acquaintance table, through CAcquaintance's routines.
    setPedRelationship:(handle,relationship,pedType)=>{if(handle===PLAYER_PED_HANDLE)this.host('setPlayerRelationship','SET_CHAR_RELATIONSHIP')(relationship,pedType);else this.world.setScriptPedRelationship(this.livePed(handle),relationship,pedType);},
@@ -2867,9 +2877,11 @@ export class ScmMission {
     return ped;
    },
    // TASK_PLAY_ANIM_SECONDARY plays the clip on the ped's secondary (partial) task slot beside whatever it is doing.
-   // AUTHORED: the port's peds hold one scripted order, so the clip is played as TASK_PLAY_ANIM plays it.
-   taskPlayAnimSecondary:(handle,animationName,animationFile,blendSpeed,loop,lockX,lockY,keepLastFrame,time)=>{
-    adapter.givePedScriptedTask!(handle,{kind:'playAnim',animationName,animationFile,blendSpeed,loop,lockX,lockY,keepLastFrame,time,interruptable:true},TASK_PLAY_ANIM_SECONDARY_COMMAND);
+   taskPlayAnimSecondary:(handle,name,file,blendSpeed,loop,_lockX,_lockY,hold,time)=>{
+    const clip={file,name,loop,hold,seconds:time<0?Infinity:time/1000,blendSpeed};
+    const ped=handle===PLAYER_PED_HANDLE?undefined:this.livePed(handle);
+    if(ped&&this.peds.rideOf(handle))this.host('playScriptRiderClip','TASK_PLAY_ANIM_SECONDARY')(ped,clip);
+    else this.host('playSecondaryAnimation','TASK_PLAY_ANIM_SECONDARY')(ped,clip);
    },
    // SetCharHealth on the player: the health capped at CPlayerInfo::m_nMaxHealth, which a script ped's is not.
    setPedHealth:(handle,health)=>{if(handle===PLAYER_PED_HANDLE)this.host('setPlayerHealth','SET_CHAR_HEALTH')(Math.min(health,this.runtime.game.playerInfo.maxHealth));else this.peds.setHealth(handle,health);},
@@ -2887,7 +2899,11 @@ export class ScmMission {
    setPedInvulnerable:(handle,enabled)=>{this.peds.setInvulnerable(handle,enabled);},
    setPedProofs:(handle,proofs)=>{if(handle===PLAYER_PED_HANDLE)this.host('setPlayerProofs','SET_CHAR_PROOFS')(proofs);else this.peds.setProofs(handle,proofs);},
    deletePed:handle=>{this.regularMute.delete(handle);this.scriptedMute.delete(handle);this.facialTalk.delete(handle);this.cleanupPeds.delete(handle);this.peds.delete(handle);},
-   markPedNoLongerNeeded:handle=>{this.cleanupPeds.delete(handle);this.peds.markNoLongerNeeded(handle);},
+   markPedNoLongerNeeded:handle=>{
+    this.cleanupPeds.delete(handle);
+    if(this.peds.releaseToPopulation(handle))this.referencedStreetPeds.add(handle);
+    else this.peds.markNoLongerNeeded(handle);
+   },
    // DONT_REMOVE_CHAR: CMissionCleanup::RemoveEntityFromList; the ped stays the script's after the mission.
    setPedDontRemove:handle=>{this.cleanupPeds.delete(handle);},
    pedType:handle=>this.peds.typeOf(handle),
@@ -2912,6 +2928,7 @@ export class ScmMission {
    // CPedIntelligence's task, through the ped the browser built. A task with no browser behaviour yet turns
    // into nothing, and the thread gives up rather than leaving the ped standing as though it had obeyed.
    givePedScriptedTask:(handle,task,opcode)=>{
+    if(task.kind==='say'){this.sayContext(handle,task.phrase);return;}
     // TASK_STAY_IN_SAME_PLACE with a direct handle processes its flag immediately (0x492975).
     if(task.kind==='stayInSamePlace'){adapter.setPedStayInSamePlace!(handle,task.state);return;}
     this.awaitTaskVehicles([task]);
@@ -2944,12 +2961,10 @@ export class ScmMission {
     // CTaskComplexLeaveCarAndFlee (reversed): out of the car, then CTaskComplexSmartFleePoint from the point, 60 units
     // safe and 1,000,000 ms long. (A boat's rider first runs to a point behind it, which is not followed.)
     if(task.kind==='leaveCarAndFlee'&&handle!==PLAYER_PED_HANDLE){
-     this.livePed(handle);this.dropRunner(handle);
+     this.livePed(handle);
      this.runSequence(handle,[{kind:'leaveCar',vehicle:task.vehicle},{kind:'smartFleePoint',x:task.x,y:task.y,z:task.z,radius:60,time:1_000_000}],false,opcode,false);
      return;
     }
-    // CTaskSimpleGangDriveBy: a ped with a car handle target fires at the car, else at the ped a handle names, else at
-    // the point. A ped not riding, or the player, is left as it is.
     // CTaskComplexShuffleSeats (reversed; the CAR_SHUFFLE clip is not played): across the car, the front right to the
     // driver's seat and back, the rear right to the rear left and back, when that seat is free.
     if(task.kind==='shuffleToNextCarSeat'){
@@ -2957,11 +2972,32 @@ export class ScmMission {
      this.livePed(handle);this.runSequence(handle,[task],false,opcode,false);
      return;
     }
+    // SMOKE3 requests a look at CJ 100 ms into the passenger's exit.
+    // A head look must not cancel a door animation or a driving task.
+    // The on-foot actor can start the look once the seat transition ends.
+    if(handle!==PLAYER_PED_HANDLE&&(task.kind==='lookAtPed'||task.kind==='lookAtCoord'||
+     task.kind==='lookAtVehicle'||task.kind==='lookAtObject'||task.kind==='clearLookAt')){
+     const step=this.runners.get(handle)?.step;
+     if(step?.kind==='leavingCar'||step?.kind==='slowing'||step?.kind==='settle'){
+      const exit=step.kind==='slowing'?step.order:step;
+      if(!exit.then||exit.then.kind.startsWith('lookAt'))exit.then=task.kind==='clearLookAt'?undefined:task;
+      return;
+     }
+     const ride=this.peds.rideOf(handle);
+     if(ride&&!ride.offset)return;
+    }
     // Any other primary task takes the rider's drive-by from it.
     if(task.kind!=='driveBy'&&task.kind!=='useMobilePhone'&&handle!==PLAYER_PED_HANDLE&&this.peds.exists(handle)){const e=this.peds.entity(handle);if(e!==undefined)this.world.clearScriptPedDriveBy?.(e);}
     if(task.kind==='driveBy'){
      if(handle===PLAYER_PED_HANDLE)return;
-     this.dropRunner(handle);this.world.setScriptPedDriveBy?.(this.livePed(handle),task);return;
+     const ped=this.livePed(handle),ride=this.peds.rideOf(handle);
+     if(!ride||ride.offset)return;
+     this.dropRunner(handle);
+     // The rider can retain the current burst when retargeted. Observe the
+     // handle returned by the host without cancelling it on a repeated order.
+     const active=this.world.setScriptPedDriveBy?.(ped,task);
+     if(active)this.recordTask(handle,opcode,false,active);
+     return;
     }
     // A new primary task replaces whatever sequence the ped was running from here.
     if(handle!==PLAYER_PED_HANDLE&&task.kind!=='useMobilePhone')this.dropRunner(handle);
@@ -3046,6 +3082,13 @@ export class ScmMission {
    createCar:(model,x,y,z)=>{
     const position={x,y,z};
     const handle=this.vehicles.create(model,position,0,()=>this.spawnMissionVehicle(model,position,0,this.componentsToUse));
+    // CASIN10 tests the taxi before its first WAIT. The second car and
+    // both drivers may take several browser frames to stream in.
+    const thread=this.runtime.currentThread;
+    if(thread){
+     const waits=thread.initialCollisionWait??=new WeakSet<object>();
+     this.vehicles.apply(handle,car=>{if(car&&typeof car==='object'&&this.world.scriptVehicleWaitingForCollision?.(car))waits.add(car);});
+    }
     return this.forCleanup(this.cleanupVehicles,handle);
    },
    // SET_CAR_MODEL_COMPONENTS: CVehicleModelInfo::SetComponentsToUse, the next instance's two extras (-1 none).
@@ -3274,8 +3317,13 @@ export class ScmMission {
    vehicleHealth:handle=>this.world.scriptVehicleHealth(this.liveVehicle(handle)),
    setVehicleHealth:(handle,health)=>{this.world.setScriptVehicleHealth(this.liveVehicle(handle),health);},
    vehicleSpeed:handle=>this.world.scriptVehicleSpeed(this.liveVehicle(handle)),
-   // IS_CAR_IN_WATER (unreversed): the car's in-water flag, as Vice City's handler reads bIsInWater.
-   vehicleIsInWater:handle=>{if(!this.world.scriptVehicleInWater)throw new UnsupportedScmCommand(-1,0,'IS_CAR_IN_WATER','no host');return this.world.scriptVehicleInWater(this.liveVehicle(handle));},
+   // CASIN10 deletes its outgoing jet before the bistro fight. The
+   // failure path still queries that handle before a return jet exists.
+   vehicleIsInWater:handle=>{
+    if(handle!==PLAYER_VEHICLE_HANDLE&&!this.vehicles.exists(handle))return false;
+    const car=this.liveVehicle(handle);
+    return this.host('scriptVehicleInWater','IS_CAR_IN_WATER')(car);
+   },
    vehicleIsStopped:handle=>this.world.scriptVehicleStopped(this.liveVehicle(handle)),
    vehicleIsOnFire:handle=>this.world.scriptVehicleOnFire(this.liveVehicle(handle)),
    vehicleIsOnScreen:handle=>this.world.scriptVehicleOnScreen(this.liveVehicle(handle)),
@@ -4242,9 +4290,6 @@ export class ScmMission {
    default:throw new UnsupportedScmCommand(-1,opcode,'A_TASK_THE_BROWSER_DOES_NOT_RUN',task.kind);
   }
  }
- /** CTaskComplexSequence run from here, a task at a time, for the sequences the on-foot peds cannot carry alone: one
-  * with a car task in it, or one given to a ped in a car (and a single task given to a ped in a car, which is a
-  * sequence of one that reads no progress). `progress` is m_CurrentTaskIndex. */
  /** Cancel the ped's own drive order, not whichever mission is currently on its car. */
  private dropRunner(handle:number){
   this.stopGreeting(handle);
@@ -4320,6 +4365,7 @@ export class ScmMission {
     const active=this.host('setScriptPedDriveBy','TASK_DRIVE_BY')(entity,task);
     return active&&{kind:'driveBy',task:active};
    }
+   case 'say':this.sayContext(handle,task.phrase);return;
    case 'stayInSamePlace':this.world.setScriptPedFlag(entity,'stayInSamePlace',task.state);return undefined;
    case 'useScriptedAttractor':{
     const {slot}=task;if(this.scriptAttractorUser(slot))return undefined;
@@ -4408,9 +4454,12 @@ export class ScmMission {
   const order=scriptedPedOrder(task,this.taskWorld(handle));
   if(!order)return undefined;
   if(riding)this.world.clearScriptRiderClip?.(entity);
-  if(ride&&order.kind==='threatScanner'){
-   this.world.giveScriptPedOrder(entity,order);
-   return undefined;
+  // Immediate settings belong to the ped, including while seated or attached.
+  // Apply them before advancing to the next step of the sequence.
+  if(ride)switch(order.kind){
+   case 'threatScanner':this.world.giveScriptPedOrder(entity,order);return;
+   case 'decisionMaker':this.world.setScriptPedDecisionMaker(entity,order.index);return;
+   case 'kindaStayInSamePlace':case 'ignoreWeaponRange':this.world.setScriptPedFlag(entity,order.kind,order.state);return;
   }
   // CTaskSimpleRunAnim keeps both seats and attachments: SMOKE3 plays TRAIN clips on the roof.
   if(ride&&order.kind==='playAnim'&&this.world.playScriptRiderClip){
@@ -4419,7 +4468,7 @@ export class ScmMission {
   }
   if(riding){
    if(order.kind==='standStill')return {kind:'wait',remaining:order.seconds};
-   if(IN_SEAT_OVER_AT_ONCE.has(order.kind))return undefined;
+   if(order.kind==='lookAt'||order.kind==='clearLookAt'||order.kind==='lookAtPoint')return undefined;
    return this.leaveCar(handle,opcode,{immediately:true,then:task});
   }
   this.world.giveScriptPedOrder(entity,order);
@@ -5186,6 +5235,9 @@ export class ScmMission {
    if(anim?.kind==='playAnim'&&!anim.loop&&!anim.keepLastFrame)anim.finishFade=true;
    return orders;
   }
+  // A sequence can be assigned to different actors. Resolve the speaker and
+  // mute gates when this step runs, including after a vehicle exit.
+  if(task.kind==='say')return [{kind:'say',speak:()=>{this.sayContext(handle,task.phrase);}}];
   if(task.kind==='handGesture')return this.handGestureOrders(handle,task.target,built);
   if(task.kind==='pickUpObject'){
    const clip=this.pickUpClip(task),animation=clip?built([clip]):[];
@@ -5578,6 +5630,14 @@ export class ScmMission {
   return this.world.scriptPedBoneMatrix?.(entity,tag);
  }
  /** WARP_CHAR_INTO_CAR and its task: the player through the host, a script ped into the driver's seat. */
+ // Task warps replace the primary order immediately. The old record (especially
+ // wander) otherwise outlives the on-foot body when the seat is rebuilt.
+ private taskWarpIntoCar(handle:number,vehicle:number,seat:number|'driver'){
+  const command=seat==='driver'?'TASK_WARP_CHAR_INTO_CAR_AS_DRIVER':'TASK_WARP_CHAR_INTO_CAR_AS_PASSENGER';
+  if(handle!==PLAYER_PED_HANDLE)this.clearTasks(handle,command);
+  if(seat==='driver')this.warpIntoCar(handle,vehicle,command);
+  else this.warpIntoCarAsPassenger(handle,vehicle,seat,command);
+ }
  private warpIntoCar(handle:number,vehicle:number,command:string){
   if(handle===PLAYER_PED_HANDLE){this.clearTasks(handle,command);if(!this.host('warpPlayerIntoCar',command)(this.liveVehicle(vehicle)))throw new UnsupportedScmCommand(-1,0,command,'a player already riding, or a vehicle he cannot be seated in');return;}
   this.livePed(handle);this.peds.warpIntoCar(handle,vehicle,'driver');
@@ -5589,9 +5649,23 @@ export class ScmMission {
     throw new UnsupportedScmCommand(-1,0,command,'a player already riding, or a vehicle without a supported passenger seat');
    return;
   }
-  this.livePed(handle);this.peds.warpIntoCar(handle,vehicle,seat);
+  const ped=this.livePed(handle);
+  if(seat===-1){
+   // An automatic warp can follow a seat-specific boarding order on
+   // the same tick (TWAR7). Resolve the wildcard before reserving a
+   // seat, even while the previous passenger's model is still loading.
+   const capacity=this.world.scriptVehicleMaximumPassengers?.(this.liveVehicle(vehicle))??0;
+   const order=this.world.entryTarget?.(ped);
+   const requested=order&&'handle' in order&&order.handle===vehicle?order.seat:undefined;
+   const current=this.peds.rideOf(handle);
+   if(current?.vehicle===vehicle&&!current.offset&&current.seat!=='driver')return;
+   const free=(index:number)=>!this.playerPassengerOfVehicle(vehicle,index)&&!this.peds.seatTaken(vehicle,index);
+   if(typeof requested==='number'&&requested>=0&&requested<capacity&&free(requested))seat=requested;
+   else for(let i=0;i<capacity;i++)if(free(i)){seat=i;break;}
+   if(seat<0)return;
+  }
+  this.peds.warpIntoCar(handle,vehicle,seat);
  }
- /** The model of the vehicle a ped rides, by its handle. */
  /** CVehicle::m_nDoorLock as LOCK_CAR_DOORS last set it, by car. */
  private readonly doorLocks=new WeakMap<object,number>();
  /** A car handle's model id, the player's own car's included; undefined for none or a model known only by name. */
@@ -6141,10 +6215,10 @@ export class ScmMission {
  private readonly taskRecords=new Map<number,ScriptTaskRecord>();
  hasActiveScriptTask(handle:number){return this.taskRecords.get(handle)?.status===TASK_TASK_ASSOCIATED;}
  /** CPedScriptedTaskRecordData::Set through a CEventScriptCommand: EVENT_ASSOCIATED until the next Process. */
- private recordTask(handle:number,opcode:number,wander:boolean){
+ private recordTask(handle:number,opcode:number,wander:boolean,driveBy?:ScriptCarTaskHandle){
   const use=this.mapAttractorUses.get(handle);
   if(use?.arrived&&use.brain&&this.runtime.currentThread!==use.brain)this.mapAttractorUses.delete(handle);
-  this.taskRecords.set(handle,{opcode,status:TASK_EVENT_ASSOCIATED,wander});}
+  this.taskRecords.set(handle,{opcode,status:TASK_EVENT_ASSOCIATED,wander,driveBy});}
  /** CPedScriptedTaskRecord::Process (0x6085E0): a record whose ped is gone, or whose task the ped no longer holds, is
   * flushed; one still held is TASK_ASSOCIATED. */
  private processTaskRecords(){
@@ -6154,10 +6228,15 @@ export class ScmMission {
     continue;
    }
    if(!this.peds.exists(handle)){this.taskRecords.delete(handle);this.drivingTasks.delete(handle);continue;}
+   // A named death can leave the animation held for another frame (CAT1).
+   // Release the script record without cutting off the death animation.
+   if(this.peds.isDead(handle)){
+    this.dropRunner(handle);this.taskRecords.delete(handle);continue;
+   }
    if(record.wander||this.runners.has(handle)||this.greetings.has(handle)){record.status=TASK_TASK_ASSOCIATED;continue;}
    // A ped still being made (its handle given, its body pending) keeps the order it will be given.
    const ped=this.peds.entity(handle);
-   const drive=this.drivingTasks.get(handle);
+   const drive=record.driveBy??this.drivingTasks.get(handle);
    if(drive?!drive.running():this.world.scriptPedHasOrder&&ped!==undefined&&!this.world.scriptPedHasOrder(ped)){
     this.taskRecords.delete(handle);this.drivingTasks.delete(handle);continue;
    }

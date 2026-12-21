@@ -369,3 +369,25 @@ test('invalid drive-by shooters finish before resolving a target',()=>{
  expect(step(0,2).finished).toBe(false);
  expect(entityTarget).toHaveBeenCalledTimes(3);
 });
+
+test('a timed attached gunner fires from the attachment and stops when the script timer expires',()=>{
+ const sim=new Simulation(),body=sim.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+ const car={car:{body}} as any,origins:number[][]=[];
+ const world:ScriptDriveByWorld={...pointOnly,sim,cars:()=>[],hitPed:()=>false,random:()=>.5,
+  riderPosition:()=>({x:3,y:4,z:5}),entityTarget:()=>({position:{x:13,y:4,z:5},health:100}),
+  bulletLine:from=>{origins.push([from.x,from.y,from.z]);return null;}};
+ const attack=newScriptDriveBy({kind:'ped',handle:1,offset:{x:0,y:0,z:0}},Infinity,90,false);
+ attack.attachedSeconds=4;
+ const gun={ammo:60},step=()=>stepScriptDriveBy(attack,car,info,1,1/30,world,undefined,gun);
+ try{
+  for(let i=0;i<118;i++)step();
+  expect(attack.finished).toBeFalsy();
+  expect(origins[0]).toEqual([3,4.5,5]);
+  expect(gun.ammo).toBeLessThan(60);
+  for(let i=0;i<5;i++)step();
+  expect(attack.finished).toBe(true);
+  const left=gun.ammo;
+  for(let i=0;i<90;i++)step();
+  expect(gun.ammo).toBe(left);
+ }finally{sim.dispose();}
+});

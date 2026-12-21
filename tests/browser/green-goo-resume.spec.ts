@@ -1,7 +1,8 @@
-import {expect,test} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,finishScenario,recordScenario,scenarioTimeout} from './recordScenario';
 
 test('Green Goo restores the phone call and completes the train delivery after a reload',async({page})=>{
- test.setTimeout(180000);
+ test.setTimeout(process.env.SWEEP_SCENARIO_DIR?420000:180000);
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>{
   if(localStorage.getItem('web-gta.progress.v1'))return;
@@ -29,7 +30,15 @@ test('Green Goo restores the phone call and completes the train delivery after a
  const waitForPhone=(call:number)=>page.waitForFunction(call=>{
   const globals=(window as any).__game?.missionForProfiling()?.runtime.globals;
   return globals?.getInt32(1412*4,true)===call&&globals.getInt32(15*4,true)===1&&globals.getInt32(1409*4,true)>0;
- },call,{timeout:42000});
+ },call,{timeout:42000}).catch(async error=>{
+  const phone=await page.evaluate(()=>{
+   const m=(window as any).__game.missionForProfiling(),r=m.runtime;
+   const thread=r.active.find(({thread}:any)=>thread.name==='MOB_VEG')?.thread;
+   return {ip:thread?.ip,failed:m.gaveUp,gates:r.world.playerMissionGates(0),wanted:r.game.wanted.level,player:(window as any).__game.state().player.position,globals:Object.fromEntries(
+    [15,39,43,1513,390,184,186,409,593,597,598,599,1378,1380,1381,1382,1389,1409,1412,1413,1414,1420].map(n=>[n,r.globals.getInt32(n*4,true)]))};
+  });
+  throw new Error('Phone call '+call+' timed out '+JSON.stringify(phone),{cause:error});
+ });
  expect(await contact()).toEqual({answered:0,marker:false});
  await waitForPhone(17);
  await page.keyboard.press('Tab',{delay:180});
@@ -42,6 +51,7 @@ test('Green Goo restores the phone call and completes the train delivery after a
  await page.reload();
  await enterWorld();
  expect(await contact()).toEqual({answered:1,marker:true});
+ await recordScenario(page,82,'Saved airstrip contact and staged jetpack travel with normal crate gunfire');
  await page.evaluate(()=>{
   const g=(window as any).__game,{world,globals,game}=g.missionForProfiling().runtime;
   const marker=game.radar.traces[game.radar.index(globals.getUint32(581*4,true))];
@@ -53,12 +63,12 @@ test('Green Goo restores the phone call and completes the train delivery after a
   const {active,game}=(window as any).__game.missionForProfiling().runtime;
   return game.cutscene.running&&active.some(({thread}:any)=>thread.name==='DES10');
  },undefined,{timeout:20000});
- await page.keyboard.press('Enter',{delay:150});
+ if(!process.env.SWEEP_SCENARIO_DIR)await page.keyboard.press('Enter',{delay:150});
  await page.waitForFunction(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),s=g.state();
   const engine=m.vehicles.entity(m.runtime.missionLocals.getInt32(58*4,true));
   return s.jetPack?.worn&&s.fadeAlpha===0&&m.playerControl&&engine?.modelId===537;
- },undefined,{timeout:22000});
+ },undefined,{timeout:scenarioTimeout(22000)});
  const train=()=>page.evaluate(()=>{
   const m=(window as any).__game.missionForProfiling(),{world,missionLocals}=m.runtime;
   return world.vehiclePosition(missionLocals.getInt32(58*4,true));
@@ -120,11 +130,12 @@ test('Green Goo restores the phone call and completes the train delivery after a
   const {cutscene}=((window as any).__game).missionForProfiling().runtime.game;
   return cutscene.name?.toUpperCase()==='DES_10B'&&cutscene.running;
  },undefined,{timeout:24000});
- await page.keyboard.press('Enter',{delay:150});
+ if(!process.env.SWEEP_SCENARIO_DIR)await page.keyboard.press('Enter',{delay:150});
  await page.waitForFunction(()=>{
   const m=((window as any).__game).missionForProfiling();
   return m.runtime.game.missionPassedKey==='DESER10'&&!m.playerOnAMission()&&m.playerControl;
- },undefined,{timeout:38000});
+ },undefined,{timeout:scenarioTimeout(38000)});
+ await finishScenario(page);
  const result=await page.evaluate(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),{globals,game,missionLocals}=m.runtime;
   const pack=game.pickups.at(missionLocals.getInt32(112*4,true));
@@ -155,7 +166,7 @@ test('Green Goo restores the phone call and completes the train delivery after a
   globals.setInt32(597*4,8,true);
   globals.setInt32(598*4,2,true);
   globals.setInt32(599*4,1,true);
-  for(const answered of [1378,1380,1381])globals.setInt32(answered*4,true);
+  for(const answered of [1378,1380,1381])globals.setInt32(answered*4,1,true);
  });
  await waitForPhone(49);
  await page.keyboard.press('Tab',{delay:180});

@@ -20,8 +20,8 @@ export function readScmHeader(bytes:Uint8Array){
 export interface ScmParameter {type:number;value:number|string|number[]}
 export interface ScmInstruction {offset:number;end:number;opcode:number;name:string;parameters:ScmParameter[]}
 /** Decode data only. No opcodes, scripts, branches or side effects are executed. */
-export function decodeScmInstructions(bytes:Uint8Array,start:number,end:number):ScmInstruction[]{
- return decodeScmRange(bytes,start,end,false);
+export function decodeScmInstructions(bytes:Uint8Array,start:number,end:number,commands=SCM_COMMANDS):ScmInstruction[]{
+ return decodeScmRange(bytes,start,end,false,commands);
 }
 /** Decode one executed instruction without interpreting following data as code. */
 export function decodeScmInstruction(bytes:Uint8Array,start:number,end=bytes.length):ScmInstruction{
@@ -102,7 +102,7 @@ export function decodeScmInstructionInto(bytes:Uint8Array,view:DataView,start:nu
  for(let index=0;index<dCount;index++)parameters.push(pool[index]);
  target.offset=start;target.end=dAt;target.opcode=opcode;target.name=command.name;
 }
-function decodeScmRange(bytes:Uint8Array,start:number,end:number,one:boolean):ScmInstruction[]{
+function decodeScmRange(bytes:Uint8Array,start:number,end:number,one:boolean,commands=SCM_COMMANDS):ScmInstruction[]{
  requireAsset(Number.isInteger(start)&&Number.isInteger(end)&&start>=0&&end>=start&&end<=bytes.length,'Invalid SCM code region.');
  const reader=new BinaryReader(bytes.subarray(start,end)),output:ScmInstruction[]=[];
  const parameter=():ScmParameter=>{
@@ -122,7 +122,7 @@ function decodeScmRange(bytes:Uint8Array,start:number,end:number,one:boolean):Sc
   return {type,value};
  };
  while(reader.position<reader.bytes.length){
-  requireAsset(output.length<500000,'SCM instruction limit exceeded.');const offset=start+reader.position,opcode=reader.u16(),command=SCM_COMMANDS[opcode&0x7fff];requireAsset(command,`Unknown SCM opcode at ${offset}.`);const parameters:ScmParameter[]=[];
+  requireAsset(output.length<500000,'SCM instruction limit exceeded.');const offset=start+reader.position,opcode=reader.u16(),command=commands[opcode&0x7fff];requireAsset(command,`Unknown SCM opcode at ${offset}.`);const parameters:ScmParameter[]=[];
   for(const mode of command.parameters){
    if(mode==='raw128'){parameters.push({type:-1,value:Array.from(reader.take(128))});}
    else if(mode==='arguments'){while(reader.bytes[reader.position]!==0){requireAsset(parameters.length<64,'Too many SCM variable arguments.');parameters.push(parameter());}reader.u8();}

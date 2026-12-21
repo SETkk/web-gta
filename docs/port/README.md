@@ -15,6 +15,111 @@ npm run port -- sweep 11 --bot         # the objective bot plays from the radar 
 npm run port -- engine                 # engine census: docs/port/ENGINE_CENSUS.md
 ```
 
+## NPC and mission behavior
+
+Run the isolated checks first. They take a few seconds and write a breakdown by mission, including untested commands and failing file offsets.
+
+```sh
+npm run test:behavior
+# artifacts/port/behavior/probes.json
+```
+
+The [probe runner](../../scripts/research/verify-mission-behavior.mjs) reads each mission block and executes selected task instructions through the script interpreter and mission adapter. It binds actors, vehicles, an object and sample routes, starts other variables at zero and runs each recorded sequence step on its own. It checks decisions and threat settings on foot and in a seat, vehicle exit and flee transitions, route handoffs and the removal of earlier orders on a warp. It checks the resulting order, assignment, active status, completion or death, and whether secondary actions preserve a primary task. The test host simulates task lifetimes. Route finding, combat outcomes, animation and the surrounding script branches need live checks.
+
+The report separates isolated instructions (`tested`) from exact sites covered by dedicated Vitest scenarios (`scenarioSites`). Each scenario links its script offset to the test file. The command fails on a failing suite, a probe issue or an untested site. A clean result verifies the checked transitions, with no guarantee of a completed mission or audiovisual fidelity. For example, SCRASH3 requests speech context 230. The verifier checks when it is requested and which actor speaks. The audio engine currently maps only pain contexts.
+
+### Record live behavior
+
+Use a fresh directory for each recording. Each block gets a separate browser test and a four-second observation window by default. Increase `--seconds` to observe more of each mission. Setup blocks 0 and 1 run during normal startup. The direct launches for blocks 36, 121–124, 132 and 133 supply the required vehicle and record their setup. The player can be moved by the sweep. NPCs have to reach their own destinations.
+
+```sh
+SWEEP_BEHAVIOR_DIR=artifacts/port/run-a npm run port -- sweep blocks --seconds 4
+node scripts/research/mission-behavior-report.mjs artifacts/port/run-a
+```
+
+Each `<id>.json` contains the timeline. The [observer](../../tests/missionBehavior.ts) records issued commands, thread-relative offsets, actor state changes, position and heading samples every 500 game milliseconds, vehicle seats, decision makers, threat scanning, movement and range flags, available target and weapon information, animation, audio events, messages and player control. It covers script-referenced peds, including concurrent scripts. The observer runs only in tests. A duplicate seat, non-finite state, task still active after death, runtime or subsystem error, empty recording or overflow of the 40,000-event limit fails the behavior check. Pending actors and attachments do not reserve seats in this check.
+
+Read `summary.json` alongside the individual reports. `withMissionCommands` counts recordings where the named mission itself issued a task or sequence through the monitored methods. `ended` includes failures and early exits. The separate `alignment` field retains the existing completion and playback checks. A short launch can pass behavior checks while its outcome remains unverified. Add `SWEEP_VERIFY_ALIGNMENT=1` to a full pass replay when the mission has a pass key.
+
+### Compare browser behavior with an Android script
+
+Use a separate directory for each batch. The comparator reads the immediate subdirectories of the replay root. Keep the trace and the corresponding Playwright report together. For a full scripted replay and a broader diagnostic run, use the following commands.
+
+```sh
+root=artifacts/port/apk-replays
+SWEEP_VERIFY_BEHAVIOR=1 SWEEP_FULL_CUTSCENES=1 SWEEP_BEHAVIOR_DIR=$root/chain \
+  SWEEP_VERIFY_EARLY_SWEET_CHAIN=1 SWEEP_SECONDS=720 \
+  npx playwright test tests/browser/mission-sweep.spec.ts --project=parallel --workers=1 --retries=0
+
+SWEEP=blocks SWEEP_PLAYER_ONLY=1 SWEEP_FULL_CUTSCENES=1 SWEEP_BEHAVIOR_DIR=$root/catalog \
+  SWEEP_SECONDS=300 SWEEP_STALL_SECONDS=35 \
+  npx playwright test tests/browser/mission-sweep.spec.ts --project=parallel --workers=3 --retries=0
+
+npm run compare:apk -- /path/to/local.apk "$root"
+```
+
+The broad replay launches blocks independently. It moves CJ to locate checks, restores health and resets wanted levels. The optional stall timeout measures wall time without a new script location, area or message and pauses during cutscenes. A long drive or a missing input can trigger it. Use focused objective bots for such missions. The two startup blocks execute from MAIN. A completed Playwright test only establishes that the recording checks ran.
+
+The [comparator](../../scripts/research/compare-apk-missions.mjs) reads `assets/data/script/mainv1.scm` from the supplied 2.11.311 money-mod APK with `unzip -p`. It decodes each script independently, using [Sanny Builder mobile opcode definitions](https://raw.githubusercontent.com/sannybuilder/library/master/sa_mobile/sa_mobile.json) and extra operand widths from this build. The game still runs the web archive. The comparison pairs blocks by index and checked names or aliases, then aligns `TASK_*` and sequence-dispatch sites in order by command, literals and variable storage. Consistent renumbering of actor slots is allowed. The 16 additional APK blocks have no corresponding web replay.
+
+The [runtime adjustments](../../src/engine/androidMissionOrders.ts) are enabled only for known web block fingerprints. They cover CPRACE, SYN2 and ZERO2 cruise speeds, HEIST3 driving styles, BCRASH1 surviving guards, CASINO9 timed fire and BLOOD crew selection. The comparison also scans selected NPC settings and rope deployments. The other changes cover SWEET4 passenger health, TWAR7 and SHRANGE accuracy, SMOKE3 and casino health, CASINO4 water behavior and DES3 pilot targeting and rope deployments. SWEET4's checkpoint-only decision-maker reset needs a live resume trace. The archive still contains both the desktop keyboard debug path in HOODS5 and the separate controller branches in PIMP. The raw site comparison preserves those differences.
+
+Read `summary.md` and `comparison.json` together. The `remaining.md` list groups blocks with an APK pass key by outcome and links to the browser traces. The last cue comes from the local web `american.gxt` when its text table can be identified. It may be dialogue or a message from a concurrent thread. Every attempt is retained. Check pass registration, the pass counter, completed scenes and runtime errors separately from command coverage. The observer samples direct NPC boarding, exits, animations, point arrivals, drive-by fire and selected orders targeting CJ. Replacements, actor removal and recording limits can leave the result unknown. The script cannot establish which conditional path Android took, the values stored in variables, or whether the actor actually completed a task. Verify route timing, targets, seats, shooting, damage, animations and mission outcomes with live Android recordings from the same build and starting state.
+
+### Retry an unfinished mission
+
+Use a common prefix for the new recording directories. Pass the prefix as the third comparison argument to generate `progress.md`. Its baseline is the set of blocks with an APK pass key and at least one prior recording, excluding blocks that passed before this batch. The table links each mission to a trace and reports every attempt in `summary.md`.
+
+```sh
+root=artifacts/port/apk-replays
+SWEEP=blocks SWEEP_VERIFY_BEHAVIOR=1 SWEEP_FULL_CUTSCENES=1 \
+  SWEEP_ASSIST_TRAVEL=1 SWEEP_SECONDS=360 SWEEP_STALL_SECONDS=50 \
+  SWEEP_BEHAVIOR_DIR=$root/retry-markers \
+  npx playwright test tests/browser/mission-sweep.spec.ts --project=parallel \
+    --workers=2 --retries=0 --grep 'behavior block (35|48|51|75)$'
+
+SWEEP_SCENARIO_DIR=$root/retry-scenarios \
+  npx playwright test tests/browser/{casino4-factory,casino5-ambulances,syn6-rpg,zero1-combat}.spec.ts \
+    --project=parallel --workers=1 --retries=0
+npm run compare:apk -- /path/to/local.apk "$root" retry-
+```
+
+The travel mode shortens outdoor trips and can finish a blocked approach when the marker matches a recent location check for CJ. In CPRACE, TORENO1 and STUNT it places CJ's vehicle at checkpoints. The trace lists these moves in `travel`. The bot can also supply weapons, board vehicles, reset health and wanted levels, and aim at targets. MUSIC5 returns in the evening after the invitation. BCESAR4 follows the contact through CPRACE and back, recording the race's pass and counter increment separately. A missing alternate scene still requires review.
+
+Set `SWEEP_OBJECTIVES=1` to log recent location checks, control state and the target's collision, position and firing details every 20 samples. The JSON trace records damage sources that resolve to a known handle, the last damaging weapon, collision waits, area exclusion, fleeing and retaliation. The retry report links incomplete observations to each trace with its command time, actor and corresponding script offsets. A missing source does not establish who caused the damage. Use actor and removal events to distinguish interrupted tasks from completed ones.
+
+Assisted travel also covers the warehouse ramp, mountain rendezvous, aircraft jump point, police-bike carrier, upper alley drop-off and return runway. CASIN10 uses scripted guard handles when only the boss has a radar marker. The driver can move between floors and aim from a clear position. Some missions stage a catch, an approach to a meeting on another floor, or a firing position beside a fleeing vehicle. New traces include the reason for these moves in `travel`. Only the mission script can accept the vehicle, count the delivery or award the pass. The DESERT5 graduation scenario starts with the first nine lessons completed and verifies the final jump, next contact and saved result.
+
+The focused scenarios run the opening and closing movies with extra wall time. CASINO4 stages player travel and pursuit damage. CASINO5 simulates ambulance hits and waits for the driver to leave before boarding. SYN6 stages firing positions and ZERO1 automates aim. Staged tests check the script transitions they reach. Use ordinary playthroughs to validate driving, combat balance and any movement or damage that was supplied by a fixture.
+
+### Replay findings
+
+- DRUGS1 returns to street collision when CJ and the script leave the atrium, even if the landing is nearby. Repeating a passenger warp to the same occupied seat keeps the bike ride intact.
+- SYN5 uses displacement from a scripted animation to reach the pier trigger, then issues drive orders to the Speeder. The boat uses its water autopilot for these waypoints. Check the waypoint tolerance, speed and turns against a live run.
+- CASIN10 reads the taxi's initial collision wait before the first script `WAIT`. Streaming a second car in the browser must preserve that observation. Later checks read the live flag. Its failure path also asks whether the outbound aircraft is in water after deleting it. A missing aircraft returns false, while a pending one still waits for the model.
+- HEIST4 releases a pedestrian before issuing a flee order. The pedestrian stays addressable until the world removes him.
+
+- TWAR7 issues seat-specific boarding orders immediately before automatic warps. The automatic reservation honors a free requested seat and assigns other passengers to remaining seats. Verify the exact seat order on a device.
+- VCRASH1 sends the target to a Maverick. The aircraft approach uses the seat dummy and carrier transform. The replay now reaches the escape route without invoking bike mount geometry.
+- CRASH1 checks a three-unit radius around the downstairs doorway against the original house fires after the four escort fires. The bot now handles both sets before Denise leaves.
+- SCRASH3 returns a random driver to the population before the parking sequence. The browser now keeps a reference until the world removes him. The verifier checks for a sampled vehicle exit when the APK performs an immediately preceding, uninterrupted sequence with a leave-car step.
+- SYN6's helicopter gunners receive timed attacks while attached to the aircraft. They now use the rider weapon system at the attachment position. Compare muzzle placement, animation, shot timing and damage with Android footage.
+
+- At Unity Station in SMOKE3, the passenger received a head-look request 100 ms after the exit order. The seat transition now finishes before the on-foot look. The focused run continued through the train chase and registered `SMOKE_3`.
+- In CAT1, the script sequence record now clears on the same tick as death while the fall clip remains visible.
+- DRIV2 uses `-1` for either an unspecified holder or an unspecified held object. HEIST9 asks who damaged CJ. The corresponding reruns reached the package chase and swipecard door without abandoning the script.
+- SWEET3 creates its rear passengers in seats 2 and 1 at Android offsets 5343 and 5461 and requests seats 1 and 2 at offsets 5385 and 5502. Both browser runs retained the original seats. Check those seats and the SWEET4 checkpoint resume on Android before assuming parity.
+
+### Compare repeat runs
+
+```sh
+SWEEP_VERIFY_BEHAVIOR=1 SWEEP_PLAYER_ONLY=1 SWEEP_BEHAVIOR_DIR=artifacts/port/before npm run port -- sweep 17 --seconds 12
+SWEEP_VERIFY_BEHAVIOR=1 SWEEP_PLAYER_ONLY=1 SWEEP_BEHAVIOR_DIR=artifacts/port/after npm run port -- sweep 17 --seconds 12
+SWEEP_IDS=17 node scripts/research/mission-behavior-report.mjs artifacts/port/after artifacts/port/before
+```
+
+Comparisons write `comparison.json` and filtered summaries write `selection.json`, preserving the full sweep summary. The report exits nonzero on missing or outdated recordings, runtime issues or differences. It compares actors by first assignment in the named thread, retaining their earlier spawn states. Use `SWEEP_COMPARE_ALL=1` for raw handles and ambient activity. This is also the fallback when neither run has a command from the named thread. The first difference includes the expected and observed events. Default tolerances are 500 ms for transitions and two world units for position. Between transitions the comparator checks nearby samples within 250 ms. Repeat the same route with the same inputs and review traffic, streaming and branch differences before classifying a regression. A browser baseline measures repeatability. Android fidelity requires separate reference evidence.
+
 ## Checking a subsystem change
 
 1. Trace the command from the packaged script through its TypeScript handler and actor task. Check the corresponding native implementation first. Record platform differences and any unresolved native calls.
@@ -1020,6 +1125,10 @@ without repositioning it on the getaway, played the lockup sequence, and
 registered `RYDER_1` at 788652. Use `SWEEP=24 SWEEP_NATIVE_STATE=1
 SWEEP_REQUIRE_RYDER1_PASS=1 SWEEP_SECONDS=445` to require the thread pass, crate
 transfer, respect, story advance, and outdoor cleanup.
+The assisted driver now places CJ's feet at the door's floor level. When
+only upstairs crates remain, the bot can reposition CJ between floors.
+The original pickup, carry, exit, loading and reward checks still run.
+See `guns1Crates.floorChanges` for these player assists.
 The strict repeat also loaded four crates and reached the stop box after
 several frontage contacts. It registered `RYDER_1`, awarded +3 respect,
 advanced `$453`, and finished outdoors with control restored and wanted

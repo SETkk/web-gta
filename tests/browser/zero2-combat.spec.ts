@@ -1,12 +1,14 @@
-import {test,expect} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 import {writeFileSync} from 'node:fs';
 import {endStoryMission} from './freeRoam';
 
 test('ZERO2 original RC gun combat reaches its reward and delayed cleanup',async({page})=>{
- test.setTimeout(480000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ test.setTimeout(scenarioTimeout(480000));const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  page.on('console',message=>{const text=message.text();if(message.type()==='warning'&&text.includes('Removed Rapier body used')&&text.includes('stepScriptDriveBy'))errors.push(text);});
  await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:120000});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:90000});await endStoryMission(page);
- await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling();m.runtime.loadAndLaunchMission(73);(window as any).__zeroSkip=setInterval(()=>{if(m.runtime.game.cutscene.running)g.skipCutscene?.();},250);});
+ await recordScenario(page,73,'RC aircraft held at firing positions with original gun and damage checks');
+ await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling();m.runtime.loadAndLaunchMission(73);(window as any).__zeroSkip=setInterval(()=>{if(!(window as any).__recordScenario&&m.runtime.game.cutscene.running)g.skipCutscene?.();},250);});
  await page.waitForFunction(()=>{const g=(window as any).__game,m=g.missionForProfiling(),t=m.runtime.active.find((s:any)=>s.thread.name==='ZERO2')?.thread;return t?.locals.getInt32(119*4,true)>=1&&m.playerControl&&m.remote.inRemoteMode&&m.vehicles.entity(m.remote.vehicle)?.remoteControlled&&m.snapshot().fade.alpha===0;},undefined,{timeout:150000});
 
  await expect(page.locator('.timer-label').filter({hasText:'FUEL'})).toHaveText('FUEL');

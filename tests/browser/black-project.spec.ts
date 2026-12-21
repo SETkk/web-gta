@@ -1,7 +1,8 @@
-import {expect,test} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 
 test('Black Project opens the bunker, flies the mission jetpack, and completes the delivery',async({page})=>{
- test.setTimeout(120000);
+ test.setTimeout(process.env.SWEEP_SCENARIO_DIR?390000:120000);
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>localStorage.setItem('web-gta.progress.v1',JSON.stringify({
   version:1,cityUnlocked:3,ownedProperties:[['3411,20245',80000]],
@@ -16,6 +17,7 @@ test('Black Project opens the bunker, flies the mission jetpack, and completes t
   return s?.player.grounded&&!s.terrainHold&&s.fadeAlpha===0&&Math.abs(s.player.position.x-429)<2&&
    m?.runtime.active.some(({thread}:any)=>thread.name==='DESERT');
  },undefined,{timeout:30000});
+ await recordScenario(page,81,'Saved airstrip contact and staged bunker travel with original jetpack pickup and delivery');
  await page.evaluate(()=>{
   const g=(window as any).__game,{world,globals,game}=g.missionForProfiling().runtime;
   const marker=game.radar.traces[game.radar.index(globals.getUint32(581*4,true))];
@@ -28,8 +30,9 @@ test('Black Project opens the bunker, flies the mission jetpack, and completes t
   const {active,game}=(window as any).__game.missionForProfiling().runtime;
   return game.cutscene.running&&active.some(({thread}:any)=>thread.name==='MAF4');
  },undefined,{timeout:30000});
- await page.keyboard.press('Enter',{delay:150});
+ if(!process.env.SWEEP_SCENARIO_DIR)await page.keyboard.press('Enter',{delay:150});
  const skipBriefing=async()=>{
+  if(process.env.SWEEP_SCENARIO_DIR)return;
   await page.waitForFunction(()=>{
    const {active}=(window as any).__game.missionForProfiling().runtime;
    return active.some(({thread}:any)=>thread.name==='MAF4'&&thread.sceneSkipIp!==undefined);
@@ -40,12 +43,12 @@ test('Black Project opens the bunker, flies the mission jetpack, and completes t
  await page.waitForFunction(()=>{
   const g=(window as any).__game,m=g.missionForProfiling(),s=g.state();
   return m.playerControl&&!s.terrainHold&&s.fadeAlpha===0&&m.runtime.missionLocals.getInt32(164*4,true)===5;
- },undefined,{timeout:15000});
+ },undefined,{timeout:process.env.SWEEP_SCENARIO_DIR?255000:15000});
 
  const waitForLocal=(index:number,value:number)=>page.waitForFunction(({index,value})=>{
   const m=(window as any).__game.missionForProfiling();
   return m.runtime.missionLocals.getInt32(index*4,true)===value;
- },{index,value},{timeout:10000});
+ },{index,value},{timeout:scenarioTimeout(10000)});
  // Stage travel between objectives. The mission owns every trigger, door, pickup, and control handoff.
  const stage=(x:number,y:number,top:number)=>page.evaluate(({x,y,top})=>{
   const g=(window as any).__game,floor=g.groundAt(x,-y,top);

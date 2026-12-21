@@ -92,6 +92,87 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
  // the car by TASK_LEAVE_ANY_CAR, and the bot, seeing the car's blip with CJ no longer in it, warped him back in and
  // the scene never ended. The action keeps the sweep's autopilot off too.
  if(m.playerControl===false)return {action:'wait: the pad is off'};
+ if(mem.travel){
+  const move=w.__assistMissionVehicles?.(w,blips,vehicle);
+  if(move)return move;
+ }
+ if(mem.travel&&vehicle&&world.vehicleDriver(vehicle)===1){
+  const rescue=r.active.find(({thread:t}:any)=>t.base>0&&t.name==='DOC2')?.thread;
+  if(rescue&&rescue.locals.getInt32(34*4,true)===vehicle){
+   const stage=rescue.locals.getInt32(91*4,true);
+   // Keep CJ in the truck during the countdown. Once the jump starts,
+   // align the bed with the falling actor. SCM decides the catch using
+   // the bed offset and the actor's actual height and health.
+   if(stage===3)return {action:'wait in the pickup for the jump'};
+   if(stage===4){
+    const target=rescue.locals.getInt32(95*4,true);
+    if(alive(target)&&!mem.bedAligned){
+     const at=world.pedPosition(target),{forward}=world.vehicleMatrix(vehicle);
+     const x=at.x+1.5*forward.x,y=1445.4,z=9.82;
+     world.clearPedTasks(1);mem.drive=undefined;
+     world.setVehicleCoordinates(vehicle,x,y,z);
+     world.setVehicleForwardSpeed(vehicle,0);
+     mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:0,reason:'catch position'});mem.bedAligned=true;
+    }
+    return {action:'hold the pickup under Madd Dogg',target};
+   }
+   if((stage===5||stage===6)&&blips.some((b:any)=>b.type===BLIP_COORD&&
+     Math.hypot(b.position.x-1878.55,b.position.y-2240.82)<1)){
+    // The usual 18 m approach falls in the hospital wall. The patient
+    // loses health with the truck, so use the marked drop-off itself.
+    if(!mem.clinic){
+     const x=1878.55,y=2240.82,z=9.81;
+     world.clearPedTasks(1);mem.drive=undefined;
+     world.setVehicleCoordinates(vehicle,x,y,z);world.setVehicleHeading(vehicle,90);
+     world.setVehicleForwardSpeed(vehicle,0);
+     mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:0,reason:'clinic approach'});mem.clinic=true;
+    }
+    return {action:'stop the pickup at the clinic'};
+   }
+  }
+ }
+ // GARAG1 polls the horn only after the van has stopped inside
+ // the smaller pickup box. Let the player press it before leaving.
+ if(mem.travel&&vehicle&&performance.now()-mem.hornPoll<500&&world.vehicleDriver(vehicle)===1){
+  mem.parkedAtPlace=0;
+  return {action:'sound the horn at the pickup',horn:true};
+ }
+ // SWEET4 times two parts of the approach (6 s and 5 s). A long
+ // travel move straight to the first stop can strand the return phase.
+ if(mem.travel&&vehicle&&r.active.some(({thread:t}:any)=>t.base>0&&t.name==='SWEET4')&&
+    r.globals.getInt32(6637*4,true)===3&&r.missionLocals.getInt32(43*4,true)<2)
+  return {action:'listen to the crew before the first drive-by'};
+ // A passenger can have an enter-car task without a friendly blip
+ // (The Truth in GARAG1). Check before driving toward a coordinate.
+ if(mem.travel&&!mem.getawayOnly&&vehicle&&world.vehicleDriver(vehicle)===1){
+  const boarding=m.peds.handles.find((h:number)=>{
+   const order=m.peds.entity(h)?.order;
+   return order?.kind==='enterCar'&&order.vehicle===vehicle&&alive(h)&&
+    !world.pedVehicle(h)&&distance(world.pedPosition(h))<20;
+  });
+  if(boarding!==undefined){
+   if(mem.drive||mem.reversingUntil){world.clearPedTasks(1);mem.drive=mem.reversingUntil=undefined;}
+   return {action:'wait for scripted passenger at the door',target:boarding};
+  }
+ }
+ // Race competitors can carry red blips. The current checkpoint takes
+ // priority over combat. Only the mission may advance or remove a ring.
+ if(mem.travel&&vehicle&&r.game.currentArea===0&&world.vehicleDriver(vehicle)===1&&
+    r.active.some(({thread:t}:any)=>t.base>0&&['CPRACE','TORENO1','STUNT'].includes(t.name))){
+  const course=r.game.checkpoints.all.filter((c:any)=>[c.position.x,c.position.y,c.position.z].every(Number.isFinite));
+  const checkpoint=course.sort((a:any,b:any)=>distance(a.position)-distance(b.position))[0];
+  if(checkpoint){
+   const {x,y,z}=checkpoint.position,ms=g.gameTimeMs();
+   const key=[checkpoint.index,checkpoint.referenceIndex,x,y,z].join('/');
+   if(key!==mem.lastCheckpoint||ms-mem.checkpointAt>2500&&distance(checkpoint.position)>1){
+    world.clearPedTasks(1);mem.drive=undefined;
+    world.setVehicleCoordinates(vehicle,x,y,z);
+    mem.travel.push({ms,vehicle,x,y,z,checkpoint:key,remaining:0});
+    mem.lastCheckpoint=key;mem.checkpointAt=ms;
+   }
+   return {action:'follow course checkpoint',x,y,z};
+  }
+ }
  if(sweet5Stage===3)return {action:'wait for the original rescue pickup call'};
  const ryderDocks=r.active.find(({thread}:any)=>thread.base>0&&thread.name==='RYDER2')?.thread;
  const ryderStage=ryderDocks?.locals.getInt32(34*4,true);
@@ -126,6 +207,63 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
  // moves on, and the car CJ came in (Smoke's, which SWEET2 fails on losing) is never the one.
  if(vehicle)mem.rodeIn=vehicle;
  const brief=r.game.messages?.briefs?.[0]?.key,objective=brief?String(g.text?.(brief)??''):'';
+ // RIOT2 asks for two local Families members without individual blips.
+ // Use the group key on eligible people already in the street population.
+ if(mem.travel&&!vehicle&&['R2_01','TWAR652'].includes(brief)){
+  const people=g.pedestrians().people.filter((p:any)=>(p.gang===1||p.scriptPedType===8)&&
+   p.health>0&&!p.neverTargeted&&!p.follow&&!p.retaliate&&!p.down);
+  const candidates=people.map((p:any)=>p.actor.player.position).map((p:any)=>({x:p.x,y:-p.z,z:p.y+1}))
+   .filter((p:any)=>distance(p)<65).sort((a:any,b:any)=>distance(a)-distance(b));
+  const target=candidates[0];
+  if(!target)return {action:'look for local Families members',members:members.length};
+  if(distance(target)>8){
+   const f=Math.min(1,6*dtSeconds/distance(target));
+   world.setPedCoordinates(1,me.x+(target.x-me.x)*f,me.y+(target.y-me.y)*f,-100);
+   return {action:'approach local Families member'};
+  }
+  g.turnPlayer(Math.atan2(target.x-me.x,me.y-target.y));
+  return {action:'recruit '+g.groupButton(),members:members.length};
+ }
+ if(mem.travel&&!vehicle&&r.active.some(({thread:t}:any)=>t.base>0&&t.name==='WUZI2')){
+  const buoy=blips.find((b:any)=>b.type===BLIP_COORD&&Math.hypot(b.position.x+1449.6,b.position.y-1501.1)<1);
+  const ship=blips.find((b:any)=>b.type===BLIP_COORD&&Math.hypot(b.position.x+1372.73,b.position.y-1495.55)<1);
+  if(buoy||ship){
+   // The seafloor is 37 units below the approach. Stay at the
+   // surface and let the swimming and ship-entry predicates run.
+   const {x,y}=(buoy??ship).position,now=g.gameTimeMs();
+   if((!mem.swimApproach||now-mem.swimApproach>2500)&&
+      (Math.hypot(x-me.x,y-me.y)>1.8||!world.pedIsInWater(1))){
+    const z=buoy?-.4:.85;
+    world.setPedCoordinatesNoOffset(1,x,y,z);
+    mem.travel.push({ms:now,vehicle,x,y,z,remaining:0,reason:'swim approach'});mem.swimApproach=now;
+   }
+   return {action:ship?'approach ship boarding point':'swim to the ship',boardShip:brief==='WZI2_30'};
+  }
+ }
+ if(mem.travel&&!vehicle&&world.pedHasWeapon(1,43)){
+  const witness=brief==='BCR1_10'&&r.active.find(({thread}:any)=>thread.base>0&&thread.name==='BCRASH1')?.thread?.locals.getInt32(284*4,true);
+  // SYN1 marks each subject after the car door opens. Keep the camera
+  // raised while the subject walks instead of treating the red blip as combat.
+  const photos=r.active.some(({thread}:any)=>thread.base>0&&thread.name==='SYN1');
+  const subject=photos?blips.find((b:any)=>b.type===BLIP_CHAR&&!b.friendly&&alive(b.handle))?.handle:witness;
+  const head=subject&&m.pedByHandle(subject)?.view?.headPosition();
+  if(head&&(photos||!alive(subject))){
+   const render=g.render(),eye=render.firstPersonReady?render.camera.position:{x:me.x,y:me.z+.5,z:-me.y};
+   const dx=head.x-eye.x,dz=head.z-eye.z;
+   if(g.weapons().inventory.weapon?.id!==43)world.setPedCurrentWeapon(1,43);
+   render.yaw=Math.atan2(-dx,-dz);
+   render.pitch=Math.atan2(eye.y-head.y,Math.hypot(dx,dz));
+   const now=g.gameTimeMs(),projected=render.camera.position.clone().copy(head).project(render.camera);
+   const framed=Math.abs(projected.x)<.8&&Math.abs(projected.y)<.8&&projected.z<1;
+   // SYN1 polls GET_CAMERA_FOV before accepting a framed face.
+   const zoomCamera=photos&&render.firstPerson==='camera'&&render.fov>=18;
+   if(!zoomCamera&&framed&&render.firstPerson==='camera'&&render.firstPersonReady&&now-(mem.photoAt??0)>1500&&g.weapons().inventory.weapon?.id===43){
+    if(g.fireAt(head.x,head.y,head.z))mem.photoAt=now;
+   }
+   return {action:photos?'photograph marked arrival':'photograph the witness',witness:subject,aimCamera:true,
+    framed,zoomCamera,fov:Math.round(render.fov),view:render.firstPerson,film:world.pedWeaponAmmo(1,43)};
+  }
+ }
  if(mem.tankTarget!==undefined&&m.vehicles.entity?.(mem.tankTarget)?.wrecked){mem.tankDone=mem.tankBrief;mem.tankTarget=undefined;}
  const tankCar=!vehicle&&brief!==mem.tankDone&&/gas tank/i.test(objective)?(m.vehicles?.handles??[]).map((h:number)=>({h,car:m.vehicles.entity(h)}))
   .filter((c:any)=>c.h!==mem.rodeIn&&c.car?.car?.body&&!c.car.wrecked&&!c.car.occupied&&c.car.car.nativeFramePosition?.('petrolcap'))
@@ -145,10 +283,70 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
  const cars=ryderVan>0&&!vehicle&&!world.vehicleIsDeadForScript(ryderVan)
   ?[{handle:ryderVan,position:world.vehiclePosition(ryderVan)}]
   :blips.filter((b:any)=>b.type===BLIP_CAR&&b.friendly&&b.handle!==vehicle&&(ryderVan===undefined||b.handle===ryderVan));
- if(!blips.length&&!cars.length&&!marker&&!marks.length&&!tankCar&&!driveAround&&recoverBike===undefined&&!intro1Route)return null;
+ // CASIN10 marks only the boss, but counts all 19 opponents across
+ // the dining room, stairs and yard. Exclude the taxi crew and passers-by.
+ const bistro=mem.travel&&!vehicle&&r.game.currentArea===1&&me.z>1300&&
+  r.active.find(({thread:t}:any)=>t.base>0&&t.name==='CASIN10')?.thread;
+ const guards=bistro&&m.playerControl&&!blips.length?
+  (bistro.locals.getInt32(119*4,true)===1?[87,90,93,120,121,122]:[47,50,53,56,59,62,65,69,73,77,81,84,87,90,93])
+   .map(i=>bistro.locals.getInt32(i*4,true)).filter(h=>h>1&&alive(h)&&[124,125,126].includes(m.peds.modelOf(h)))
+   .map(handle=>({handle,position:world.pedPosition(handle)})):[];
+ // The yard team is replaced when CJ enters the lower stairwell.
+ // Only descend when the indoor fight has ended and that check is live.
+ if(bistro&&!guards.length&&!blips.length&&bistro.locals.getInt32(118*4,true)===0&&
+    bistro.locals.getInt32(152*4,true)>=16&&!mem.stairs){
+  const stairs=Array.from(w.__scriptPolls?.values()??[]).some((p:any)=>
+   p.name==='IS_CHAR_IN_AREA_3D'&&performance.now()-p.at<500&&
+   Math.hypot(p.floats[0]+777.1,p.floats[1]-501.71,p.floats[2]-1365)<1);
+  if(stairs){
+   const x=-781,y=499.7,z=1368.5;
+   world.setPedCoordinatesNoOffset(1,x,y,z);
+   mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:0,reason:'lower stairwell'});
+   mem.stairs=true;return {action:'descend to the yard'};
+  }
+ }
+ if(!guards.length&&!blips.length&&!cars.length&&!marker&&!marks.length&&!tankCar&&!driveAround&&recoverBike===undefined&&!intro1Route)return null;
  const nearest=(list:any[])=>list.sort((a,b)=>distance(a.position)-distance(b.position))[0];
  const enemies=blips.filter((b:any)=>b.type===BLIP_CHAR&&!b.friendly);
  const places=blips.filter((b:any)=>b.type===BLIP_COORD||b.type===BLIP_PICKUP||b.type===BLIP_OBJECT);
+ // The WUZI5 rescue is below the bridge. Cesar in SYN5 is on a roof.
+ // Only change floors for the friendly actor in the active 3D check.
+ if(mem.travel&&!vehicle&&mem.meeting&&performance.now()-mem.meeting.at<1000){
+  const target=mem.meeting.handle;
+  const friend=blips.find((b:any)=>b.type===BLIP_CHAR&&b.friendly&&b.handle===target);
+  if(friend&&alive(target)&&mem.joinedFloor!==target&&!world.pedVehicle(target)){
+   const at=world.pedPosition(target);
+   if(distance(at)<24&&Math.abs(at.z-me.z)>4&&Math.abs(at.z-me.z)<50){
+    const x=at.x+1.5,y=at.y,z=at.z;
+    world.setPedCoordinatesNoOffset(1,x,y,z);
+    mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:0,reason:'meeting elevation'});mem.joinedFloor=target;
+    return {action:'join the contact on the correct floor',target};
+   }
+  }
+ }
+ if(mem.travel&&!mem.getawayOnly&&w.__scriptPolls&&(!vehicle||world.vehicleDriver(vehicle)===1)){
+  const markers=places.filter((b:any)=>b.type===BLIP_COORD).map((b:any)=>b.position);
+  const depot=vehicle&&r.active.find(({thread:t}:any)=>t.base>0&&t.name==='SYN7')?.thread;
+  if(depot&&depot.locals.getInt32(38*4,true)===vehicle){
+   // The marker is before the ramp. Only the actual entrance is tested
+   // by the script. Do not leave the car for the suspended yard marker.
+   if(markers.some((p:Point)=>Math.hypot(p.x+2175.24,p.y+209.77)<1))
+    markers.push({x:-2181.76,y:-209.41,z:35.52});
+   if(performance.now()-mem.armPoll<500)return {action:'arm the wired car',keys:['ControlLeft']};
+  }
+  const goal=w.__missionArrival(w.__scriptPolls.values(),markers,me,vehicle,performance.now());
+  const now=g.gameTimeMs();
+  if(!goal)mem.approachHold=undefined;
+  else if(!mem.approachHold||mem.approachHold.vehicle!==vehicle||distance(goal)<mem.approachHold.best-2||Math.hypot(goal.x-mem.approachHold.x,goal.y-mem.approachHold.y)>1)
+   mem.approachHold={...goal,vehicle,best:distance(goal),time:now};
+  else if(now-mem.approachHold.time>9000){
+   const {x,y,z}=goal;
+   if(vehicle){world.clearPedTasks(1);mem.drive=undefined;world.setVehicleCoordinates(vehicle,x,y,z);}
+   else world.setPedCoordinates(1,x,y,z);
+   mem.travel.push({ms:now,vehicle,x,y,z,remaining:0,reason:'blocked marker'});mem.approachHold=undefined;
+   return {action:'finish blocked marker approach',goal};
+  }
+ }
  const chases=blips.filter((b:any)=>b.type===BLIP_CAR&&!b.friendly);
  const friends=blips.filter((b:any)=>b.type===BLIP_CHAR&&b.friendly);
  // Moves CJ toward a point, stopping `stopAt` short of it. In a vehicle he drives there with the game's own driving
@@ -162,6 +360,20 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
  const hurry=(r.game.onscreenTimer?.clock?.varId??0)!==0;
  const glide=(to:any,stopAt:number,chase=false,accurate=false,crewRoute?:'direct'|'road',order?:{cruise:number;trafficStyle?:2|6})=>{
   const d=distance(to);
+  // Bring CJ close to a distant outdoor objective, then let the normal
+  // approach, collision checks and script predicates take over. Never move
+  // a vehicle driven by an NPC or cross an interior boundary this way.
+  if(mem.travel&&(!mem.getawayOnly||ryderReturning&&vehicle===ryderVan)&&d>80&&r.game.currentArea===0&&me.z<500&&Number.isFinite(to.z)&&to.z<500&&
+   (!vehicle||world.vehicleDriver?.(vehicle)===1)&&g.gameTimeMs()-(mem.travel.at(-1)?.ms??-Infinity)>4500){
+   const gap=Math.min(32,Math.max(stopAt+4,vehicle?18:7)),f=gap/d;
+   const x=to.x+(me.x-to.x)*f,y=to.y+(me.y-to.y)*f;
+   const floor=world.groundZFor3DCoord?.(x,y,Math.max(50,to.z+10));
+   const z=typeof floor==='number'&&floor!==0&&floor>-50?floor+.3:to.z<-50?-100:to.z;
+   if(vehicle){world.clearPedTasks(1);mem.drive=undefined;world.setVehicleCoordinates(vehicle,x,y,z);}
+   else world.setPedCoordinates(1,x,y,z);
+   mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:gap});
+   return true;
+  }
   if(vehicle){
    const now=performance.now(),last=mem.drive;
    if(d<=stopAt){if(last){mem.drive=undefined;try{world.clearPedTasks?.(1);}catch{}}return false;}
@@ -253,7 +465,7 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   // No ground within six units under the step: inside, that is FindGroundZFor3DCoord's 0 through a wall into the void
   // round the rooms (CJ fell for ever under SWEET1B's crack den), where a player cannot walk, so the bot goes no nearer;
   // outside it is a storm drain or a spot not streamed in yet, and he keeps his height for physics to settle.
-  const sheer=found===undefined||found===null||!over&&me.z-1-found>6;
+  const sheer=found===undefined||found===null||(!over||me.z>500)&&me.z-1-found>6;
   if(sheer&&me.z>500)return false;
   const z=sheer||found===undefined?me.z-1:found;
   // Walking, not a script warp: SET_CHAR_COORDINATES would warp his group round him every step (CPedGroup::Teleport),
@@ -373,10 +585,20 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   if(local(60)===1){
    const crate=local(117+local(36));
    if(r.game.currentArea===8){
+    // The player bot follows horizontal markers. Use the scripted entry
+    // landing to change floors, leaving pickup, carrying and loading to SCM.
+    if(me.z>1028){
+     world.setPedCoordinates(1,2807.62,-1171.9,1024.58);
+     return {action:'assist burglary stair descent',crate};
+    }
     const exit=g.interiorExitNear(me.x,me.y,me.z);
     if(!exit)return {action:'wait for burglary exit',crate};
-    if(distance(exit)<1.5)world.setPedCoordinates(1,exit.x,exit.y,exit.z);
-    else glide(exit,0);
+    // ENEX supplies the ped's origin. SET_CHAR_COORDINATES takes feet.
+    // Repeatedly placing the feet at the origin keeps the crate carrier
+    // just outside the door's strict one-unit vertical trigger.
+    const door={...exit,z:exit.z-1};
+    if(distance(door)<1.5)world.setPedCoordinates(1,door.x,door.y,door.z);
+    else glide(door,0);
     return {action:'carry burglary crate through the exit',crate};
    }
    if(r.game.currentArea===0){
@@ -385,8 +607,17 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
     return {action:pressCarry()?'press carry button':'wait for crate loading',crate,loaded:local(35)};
    }
   }else if(r.game.currentArea===8){
-   const crate=nearest(places.filter(({type,handle,position}:any)=>type===BLIP_OBJECT&&Math.abs(position.z-me.z)<1.5&&objects.exists(handle)&&
-    objects.at(handle).stealable&&!objects.at(handle).heldBy));
+   const marked=places.filter(({type,handle}:any)=>type===BLIP_OBJECT&&objects.exists(handle)&&
+    objects.at(handle).stealable&&!objects.at(handle).heldBy);
+   const crate=nearest(marked.filter(({position}:any)=>Math.abs(position.z-me.z)<1.5));
+   if(!crate&&me.z>1024&&me.z<1028){
+    const above=nearest(marked.filter(({position}:any)=>position.z>1028));
+    if(above){
+     const {x,y,z}=above.position;
+     world.setPedCoordinates(1,x-.8,y,z);
+     return {action:'assist burglary stair ascent',target:above.handle};
+    }
+   }
    if(crate){
     if(glide(crate.position,1))return {action:'approach the marked burglary crate',target:crate.handle};
     if(pressCarry()){
@@ -430,10 +661,12 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   return best;
  };
  // On foot, find a clear shot from the target's floor.
- const vantageOn=(to:any,radii=[1.5,2.5,3.5])=>{
+ const vantageOn=(to:Point,radii=[1.5,2.5,3.5],rejected:readonly number[]=[])=>{
   let best:any,bestD=Infinity;
   for(const radius of radii)for(let k=0;k<16;k++){
-   const a=k/16*Math.PI*2,x=to.x+Math.cos(a)*radius,y=to.y+Math.sin(a)*radius,floor=world.groundZFor3DCoord?.(x,y,to.z+.5);
+   const a=k/16*Math.PI*2;
+   if(rejected.some(bearing=>Math.cos(a-bearing)>.8))continue;
+   const x=to.x+Math.cos(a)*radius,y=to.y+Math.sin(a)*radius,floor=world.groundZFor3DCoord?.(x,y,to.z+.5);
    if(typeof floor!=='number'||Math.abs(floor-(to.z-1))>1)continue;
    const p={x,y,z:floor+1};if(!clearShot(p,to))continue;
    const dist=distance(p);
@@ -456,6 +689,17 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
     const open=carLineClear(me,point,me.z-.35,point.z-.35);
     // The road task switches to point steering inside 20 m, so a blocked short leg cannot be routed around that way.
     if(!open&&d<=20)continue;
+    // A ray across Glen Park pond can be clear all the way to a submerged
+    // firing position. Check the last approach where road steering goes direct.
+    let flooded=false;
+    for(let ahead=0;ahead<=Math.min(d,20);ahead+=2){
+     const f=ahead/d,sx=x+(me.x-x)*f,sy=y+(me.y-y)*f;
+     const water=world.waterHeightAtCoords?.(sx,sy,false);
+     if(water===undefined||water<=-1000)continue;
+     const ground=world.groundZFor3DCoord(sx,sy,Math.max(me.z,to.z)+1.5);
+     if(water>=ground-.2){flooded=true;break;}
+    }
+    if(flooded)continue;
     const route=open&&d<24?'direct':'road';
     const cost=d+(route==='road'?25:0);
     if(cost<bestCost){bestCost=cost;best={point,route};}
@@ -608,16 +852,23 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
  }
  if(crash1&&r.game.currentArea===5&&crashLocal(34)>=4&&crashLocal(34)<=6&&world.pedHasWeapon(1,42)){
   const fireHandles=new Set([163,164,165,166].map(crashLocal));
+  // The downstairs partition uses the original 21 house fires instead
+  // of the four rescue fires. SCM checks a three-unit sphere before
+  // Denise will walk through it (CRASH1 +30798 to +31011).
+  if(escortingDenise&&crashLocal(196)===4){
+   const house=new Set(Array.from({length:21},(_,i)=>crashLocal(142+i)));
+   for(const {key,position:p} of m.scriptFires()){
+    if(house.has(key)&&Math.hypot(p.x-2344.99,p.y+1178.4,p.z-1026.98)<=3)fireHandles.add(key);
+   }
+  }
   const currentFire=(key:number)=>fireHandles.has(key)&&r.game.fires.exists(key);
   const routeFires=(m.scriptFires() as {key:number;position:Point}[]).filter(({key,position})=>
    currentFire(key)&&Math.abs(position.z-me.z)<3&&distance(position)<8&&clearLine({...me,z:me.z+.5},position));
   const fire=nearest(routeFires);
   if(fire){
-   if(mem.extinguisherApproach?.key!==fire.key)
-    mem.extinguisherApproach={key:fire.key,firstShot:mem.extinguisherShots??0};
-   const fired=(mem.extinguisherShots??0)-mem.extinguisherApproach.firstShot;
-   // The aim ray is longer than the slowing water particles can travel.
-   if(glide(fire.position,fired>=96?1.2:2.5))return {action:'approach rescue route fire',fire:fire.key};
+   // Spray within reach while closing in. A partition beside the third
+   // fire can keep CJ a little farther away than the ideal distance.
+   if(glide(fire.position,1.2)&&distance(fire.position)>2.5)return {action:'approach rescue route fire',fire:fire.key};
    world.setPedCurrentWeapon(1,42);
    const order={until:performance.now()+480};
    mem.extinguisherOrder=order;
@@ -738,6 +989,39 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
  // (Emmet gives CJ his pistol and counts the bottles HAS_OBJECT_BEEN_DAMAGED finds hit).
  if(marks.length&&!blips.some((b:any)=>b.type===BLIP_CHAR&&!b.friendly)){
   const o=marks.sort((a:any,b:any)=>distance(a.position)-distance(b.position))[0];
+  const hold=mem.travel&&r.active.some(({thread:t}:any)=>t.base>0&&t.name==='WUZI5')&&
+   Math.hypot(o.position.x+2371.75,o.position.y-1551.9)<1;
+  if(hold){
+   // Shoot the container lock from its exposed west face. The wall
+   // blocks shots from the last guard's position around the corner.
+   const stand={x:o.position.x-3,y:o.position.y,z:o.position.z};
+   if(glide(stand,.4))return {action:'approach the container lock'};
+   // The object pivot need not be inside the small padlock collider.
+   // Check the actual shot path against the door before firing.
+   const player=g.sim.player.position,eye={x:player.x,y:player.y+1.3,z:player.z};
+   const body=g.scriptObjectViews()?.bodyOf(o.handle),p=o.position;
+   const fire=(q:Point)=>{
+    if(g.rayBetween(eye,q)?.scriptObject!==o.handle)return;
+    // CJ_Padlock has no breakable effect. The sniper collision path
+    // deals health damage even to static props. SCM checks health and
+    // performs BREAK_OBJECT itself.
+    if(!world.pedHasWeapon(1,34))world.givePedWeapon(1,34,20);
+    if(g.weapons().inventory.weapon?.id!==34)world.setPedCurrentWeapon(1,34);
+    mem.armedAt=-Infinity;
+    const fired=g.weapons().firstPerson==='sniper'&&shoot({x:q.x,y:-q.z,z:q.y-.6},true);
+    return {action:'shoot the container lock',aimScope:true,fired,health:o.health};
+   };
+   for(let i=0;i<(body?.numColliders()??0);i++){
+    const hit=fire(body.collider(i).translation());
+    if(hit)return hit;
+   }
+   for(const dy of [0,.15,-.15,.3,-.3,.45,-.45])for(const dz of [0,.15,-.15,.3,-.3,.45,-.45]){
+    const hit=fire({x:p.x+.3,y:p.z+dz,z:-p.y+dy});
+    if(hit)return hit;
+   }
+   return {action:'check the container door',model:o.model,colliders:body?.numColliders(),health:o.health,
+    blocker:g.rayBetween(eye,{x:p.x+.3,y:p.z,z:-p.y})?.scriptObject};
+  }
   shoot({x:o.position.x,y:o.position.y,z:o.position.z-.6},true);return {action:'shoot object',target:o.handle};
  }
  // Gone back for a homie the group dropped: a player keeps going until he is beside him and the script has him follow
@@ -754,6 +1038,26 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   const now=performance.now();
   if(now-(mem.enterKeyAt??0)>1500){mem.enterKeyAt=now;return {action:'press enter car'};}
   return {action:'remount the bike',target:recoverBike};
+ }
+ if(guards.length){
+  const guard=guards.sort((a,b)=>distance(a.position)+2*Math.abs(a.position.z-me.z)-distance(b.position)-2*Math.abs(b.position.z-me.z))[0];
+  const {handle,position}=guard,health=world.pedHealth(handle),now=g.gameTimeMs();
+  const torso=m.pedByHandle(handle)?.view?.bonePosition(3);
+  const aim=torso?{x:torso.x,y:-torso.z,z:torso.y}:position;
+  if(mem.bistroAim?.handle!==handle||mem.bistroAim.health!==health)
+   mem.bistroAim={handle,health,since:now,rejected:[]};
+  const plan=mem.bistroAim;
+  if(now-plan.since>1700){
+   const spot=vantageOn(position,[2,3,5],plan.rejected);
+   if(spot){
+    plan.rejected.push(Math.atan2(spot.y-position.y,spot.x-position.x));
+    world.setPedCoordinatesNoOffset(1,spot.x,spot.y,spot.z);
+    mem.travel.push({ms:now,vehicle,...spot,remaining:0,reason:'bistro firing position'});
+   }else plan.rejected=[];
+   plan.since=now;
+  }
+  const fired=shoot({...aim,z:aim.z-.6});
+  return {action:'engage bistro guard',target:handle,health,fired,remaining:guards.length};
  }
  if(marker&&!rescuePickup&&distance(marker)>.15&&!enemies.length&&glide({x:marker.x,y:marker.y,z:marker.z??me.z-1},.1))return {action:'go to marker'};
  if(!blips.length&&!cars.length)return {action:'in marker'};
@@ -793,8 +1097,16 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
    return distance(position)<30&&clearLine({...me,z:me.z+.3},position)?[{handle:enemy.handle,position}]:[];
   }));
   if(visible){
-   shoot({...visible.position,z:visible.position.z-.6});
-   return {action:'shoot exterior warehouse guard from range',target:visible.handle};
+   // Parked vehicles can intercept a shot even when the fixed geometry
+   // is clear. If the guard is unharmed, let the ordinary approach run.
+   const health=world.pedHealth(visible.handle);
+   const aim=mem.exteriorAim;
+   if(aim?.handle!==visible.handle||aim.health!==health)
+    mem.exteriorAim={handle:visible.handle,health,since:g.gameTimeMs()};
+   if(!mem.travel||g.gameTimeMs()-mem.exteriorAim.since<3500){
+    const fired=shoot({...visible.position,z:visible.position.z-.6});
+    return {action:'shoot exterior warehouse guard from range',target:visible.handle,health,fired};
+   }
   }
  }
  const sweet1b=!vehicle?r.active.find(({thread}:any)=>thread.base>0&&thread.name==='SWEET1B')?.thread:undefined;
@@ -842,7 +1154,40 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   }
  }
  if(enemies.length){
-  const e=nearest(enemies);
+  const club=mem.travel&&r.active.find(({thread:t}:any)=>t.base>0&&t.name==='SYN2')?.thread;
+  const attacker=club&&enemies.find((b:any)=>b.handle===club.locals.getInt32(75*4,true));
+  const e=attacker??nearest(enemies);
+  // Ryder swims out to the Speeder. The usual point behind him is
+  // on the seafloor. Pick a dry, visible spot on the pier instead.
+  if(mem.travel&&!vehicle&&e.handle===r.globals.getInt32(132*4,true)&&
+    r.active.some(({thread:t}:any)=>t.base>0&&t.name==='SYN5')&&e.position.z<2){
+   const boat=world.pedVehicle(e.handle);
+   const torso=m.pedByHandle(e.handle)?.view?.bonePosition(3);
+   const aim=boat?world.vehiclePosition(boat):torso?{x:torso.x,y:-torso.z,z:torso.y}:e.position;
+   if(distance(aim)>40&&!mem.pier){
+    for(let radius=8;radius<=65&&!mem.pier;radius+=3)for(let k=0;k<24;k++){
+     const a=Math.PI*k/12,x=aim.x+Math.cos(a)*radius,y=aim.y+Math.sin(a)*radius;
+     const floor=world.groundZFor3DCoord(x,y,10);
+     if(!(floor>1&&floor<9)||!clearLine({x,y,z:floor+1.4},aim))continue;
+     const z=floor+1;
+     world.setPedCoordinatesNoOffset(1,x,y,z);
+     mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:radius,reason:'pier firing position'});
+     mem.pier=true;break;
+    }
+   }
+   if(mem.pier||distance(aim)<40){
+    const fired=shoot({...aim,z:aim.z-(boat ? .35 : .6)});
+    return {action:'fire from the pier',target:e.handle,boat,fired};
+   }
+  }
+  if(attacker&&!vehicle&&!mem.flanked&&distance(e.position)<35){
+   // The first attacker stands 70 cm in front of the victim. Approach
+   // from the side so a shot past him doesn't continue into her.
+   const x=e.position.x+5,y=e.position.y,z=e.position.z;
+   world.setPedCoordinatesNoOffset(1,x,y,z);
+   mem.travel.push({ms:g.gameTimeMs(),vehicle,x,y,z,remaining:0,reason:'clear line of fire'});mem.flanked=true;
+   return {action:'move clear of the victim',target:e.handle};
+  }
   // With the script's peds riding in his car a player drives and they shoot (SWEET4: "just concentrate on the driving
   // and we'll take care of the shooting"; the homies are its passengers, not his group): he stays at the wheel and
   // keeps the car near the enemy.
@@ -850,6 +1195,28 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   if(vehicle&&!crewAboard&&distance(e.position)<25){try{world.warpPedFromCarToCoord(1,me.x+1.5,me.y,me.z);}catch{}return {action:'leave car to fight',target:e.handle};}
   // Six seconds at the same target and it still stands (behind a wall in SWEET1B's crack den): a player walks up to it.
   if(mem.shootTarget!==e.handle){mem.shootTarget=e.handle;mem.shootFor=0;mem.vantage=undefined;}
+  if(mem.vantage&&Math.hypot(mem.vantage.x-e.position.x,mem.vantage.y-e.position.y)>12){
+   mem.vantage=mem.vantageAt=undefined;
+  }
+  // These missions mark an occupant while their getaway car is moving.
+  // Limit the driving intercept to those actors. Other red vehicles
+  // include deliveries and vehicles the player needs to steal intact.
+  const getaway=mem.travel&&r.active.some(({thread:t}:any)=>{
+   if(!t.base)return false;
+   const slots=t.name==='VCR2'?[113]:t.name==='SYN2'?[246,248,260]:t.name==='SYND4'?[39]:[];
+   return slots.some(i=>t.locals.getInt32(i*4,true)===e.handle);
+  });
+  if(getaway&&!vehicle&&world.pedVehicle(e.handle)>0){
+   const car=world.pedVehicle(e.handle),pos=world.vehiclePosition(car);
+   const {right}=world.vehicleMatrix(car);
+   if(distance(pos)>22&&g.gameTimeMs()-(mem.interceptAt??-Infinity)>1400){
+    const x=pos.x-9*right.x,y=pos.y-9*right.y,z=pos.z+1;
+    world.setPedCoordinatesNoOffset(1,x,y,z);mem.interceptAt=g.gameTimeMs();
+    mem.travel.push({ms:mem.interceptAt,vehicle,x,y,z,remaining:9,reason:'vehicle intercept'});
+   }
+   const fired=shoot({...pos,z:pos.z-.4});
+   return {action:'intercept the getaway car',target:e.handle,health:world.vehicleHealth(car),fired};
+  }
   // The six seconds run from when he takes the target on, closing in or firing (one held twelve units off behind a
   // tomb, SWEET7, was never fired at, so the clock never ran).
   mem.shootFor+=dtSeconds;
@@ -867,6 +1234,11 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
     return {action:'leave room for the crew',target:e.handle};
    }
    if(crewOnly)return {action:'wait for a crew firing position',target:e.handle};
+   // The road planner can take the northeast shortcut straight into the
+   // wall at (2140,-1261). Approach Glen Park along its southern street.
+   if(crewStandoff&&me.x>2090&&me.x<2200&&me.y>-1350&&me.y<-1220&&
+    Math.hypot(e.position.x-1987,e.position.y+1240)<40&&glide({x:2072,y:-1283,z:24},8))
+    return {action:'approach Glen Park along the southern street',target:e.handle};
    if(d>45&&glide(e.position,26))return {action:'drive into crew range',target:e.handle};
    const previous=approach.vantage;
    if(previous){
@@ -900,7 +1272,10 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
    }
   }
   if(mem.vantage&&glide(mem.vantage,.2))return {action:'go round to enemy',target:e.handle,at:[Math.round(e.position.x),Math.round(e.position.y),Math.round(e.position.z)]};
-  const reach=mem.shootFor>6?3:12;
+  // A moving target can reach the getaway vehicle before CJ walks
+  // right up to it. Take a clear shot while it is still within range.
+  const ranged=mem.travel&&!mem.getawayOnly&&!vehicle&&mem.shootFor<6&&clearShot(me,e.position);
+  const reach=ranged?35:mem.shootFor>6?3:12;
   if(!mem.vantage&&glide(e.position,reach))return {action:'close on enemy',target:e.handle,at:[Math.round(e.position.x),Math.round(e.position.y),Math.round(e.position.z)],leaps:mem.leaps??0};
   if(business){
    // The SCM position is already one unit above the floor.
@@ -921,6 +1296,39 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
      trace.last={target:e.handle,health,after:world.pedHealth(e.handle),line:g.state().lastBulletLine};
     }
     return {action:'shoot rescue attacker at torso height',target:e.handle};
+   }
+  }
+  if(mem.travel&&!mem.getawayOnly&&!vehicle){
+   // The SCM origin stays upright when a guard ducks or takes cover.
+   const torso=m.pedByHandle(e.handle)?.view?.bonePosition(3);
+   if(torso){
+    const health=world.pedHealth(e.handle);
+    if(mem.aim?.handle!==e.handle||health!==mem.aim.health)mem.aim={handle:e.handle,health,since:g.gameTimeMs(),rejected:[],shots:0};
+    if(g.gameTimeMs()-mem.aim.since>4500){
+     mem.aim.since=g.gameTimeMs();
+     // A parked vehicle can shield a target along the same bearing at
+     // both ranges. Try a different direction after an ineffective burst.
+     const rejected=mem.aim.rejected as number[];
+     rejected.push(Math.atan2(me.y-e.position.y,me.x-e.position.x));
+     mem.vantage=vantageOn(e.position,[3,6,8],rejected);
+     if(!mem.vantage)rejected.length=0;
+    }
+    // Keep aiming between the sweep's half-second samples. The weapon
+    // system enforces its own fire rate, ammunition and collision checks.
+    const burst={until:performance.now()+450};
+    mem.burst=burst;
+    const fire=()=>{
+     if(w.__missionBot!==mem||mem.burst!==burst||performance.now()>burst.until||
+        !m.playerControl||!alive(e.handle)||world.pedVehicle(1))return;
+     const aim=m.pedByHandle(e.handle)?.view?.bonePosition(3);
+     if(!aim)return;
+     const point={x:aim.x,y:-aim.z,z:aim.y};
+     if(!clearLine({...me,z:me.z+.3},point))return;
+     if(shoot({...point,z:point.z-.6}))mem.aim.shots++;
+     requestAnimationFrame(fire);
+    };
+    fire();
+    return {action:'aim at visible torso',target:e.handle,health,shots:mem.aim.shots};
    }
   }
   shoot(e.position);return {action:'shoot',target:e.handle};
@@ -1300,7 +1708,24 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   const idlewoodPursuit=crewStandoff&&isIdlewoodMarker(p)||
    ryderGetaway&&p.type===BLIP_COORD&&Math.hypot(p.position.x-2067.463,p.position.y+1831.670)<.5;
   const ryderHome=ryderGetaway&&p.type===BLIP_COORD&&!p.sprite&&Math.hypot(p.position.x-2451.380,p.position.y+1661.609)<1;
-  const idlewoodReturn=ryderHome||crewStandoff&&p.type===BLIP_COORD&&!p.sprite&&Math.hypot(p.position.x-2508.16,p.position.y+1666.47)<1;
+  const idlewoodReturn=ryderHome||(crewStandoff||mem.bayApproach)&&p.type===BLIP_COORD&&!p.sprite&&Math.hypot(p.position.x-2508.16,p.position.y+1666.47)<1;
+  if(mem.travel&&!mem.getawayOnly&&vehicle&&world.vehicleDriver(vehicle)===1&&
+     r.game.freeResprays&&isIdlewoodMarker(p)&&distance(idlewoodBay)<27){
+   const now=g.gameTimeMs();
+   if(mem.bayApproach?.vehicle!==vehicle)mem.bayApproach={vehicle,since:now};
+   if(!mem.bayApproach.parked&&now-mem.bayApproach.since>8000&&distance(idlewoodBay)>1){
+    // Line up on the garage floor. Its normal door, payment, repair
+    // and wanted checks still decide whether a respray occurs.
+    const {x,y}=idlewoodBay,z=g.groundAt(x,-y,15.5);
+    if(z!==null){
+     world.clearPedTasks(1);mem.drive=mem.reversingUntil=undefined;
+     world.setVehicleCoordinates(vehicle,x,y,z);world.setVehicleHeading(vehicle,90);
+     world.setVehicleForwardSpeed(vehicle,0);
+     mem.travel.push({ms:now,vehicle,x,y,z,remaining:0,reason:'parking bay'});mem.bayApproach.parked=true;
+    }
+   }
+   if(mem.bayApproach.parked)return {action:'wait for garage service'};
+  }
   if(vehicle&&idlewoodReturn&&me.x>2061&&me.x<2078&&Math.abs(me.y+1831.43)<3){
    const garage=r.game.garages?.garages.find((a:any)=>a.name==='sprLAe'&&a.box.base[0]>2000);
    const exit=mem.resprayExit?.vehicle===vehicle?mem.resprayExit:undefined;
@@ -1497,6 +1922,36 @@ export function missionBotTick(dtSeconds:number,crewStandoff=false,recoverBike?:
   if(door){
    if(vehicle&&distance(door)<12){try{world.warpPedFromCarToCoord(1,me.x,me.y,me.z);}catch{}return {action:'leave car at door'};}
    if(glide(door,0))return {action:'go to door'};return {action:'at door'};
+  }
+  // A roof ladder (SYND4) or the casino entrance (HEIST9) can
+  // leave the driver circling an entrance beyond the kerb. Only an
+  // enabled entry next to the marker warrants leaving the vehicle.
+  if(mem.travel&&p.type===4&&me.z<500&&p.position.z<500&&distance(p.position)<24){
+   const entry=g.interiorExitNear?.(p.position.x,p.position.y,p.position.z,true);
+   if(entry&&Math.hypot(entry.x-p.position.x,entry.y-p.position.y,entry.z-p.position.z)<4){
+    if(vehicle&&world.vehicleDriver(vehicle)===1&&world.vehicleSpeed(vehicle)<1){
+     world.clearPedTasks(1);mem.drive=undefined;
+     if(!mem.doorExit||mem.doorExit.vehicle!==vehicle)mem.doorExit={vehicle,at:g.gameTimeMs()};
+     if(g.gameTimeMs()-mem.doorExit.at>4000){
+      world.warpPedFromCarToCoord(1,me.x+1.5,me.y,me.z);
+      mem.travel.push({ms:g.gameTimeMs(),vehicle,x:me.x+1.5,y:me.y,z:me.z,remaining:0,reason:'blocked door exit'});
+      return {action:'leave car near the marked entrance'};
+     }
+     if(g.gameTimeMs()===mem.doorExit.at)return {action:'press enter car',target:vehicle};
+     return {action:'wait for car exit'};
+    }
+    if(!vehicle&&distance(entry)<24){
+     mem.doorExit=undefined;
+     if(distance(entry)<3&&Math.abs(entry.z-me.z)>5&&g.gameTimeMs()-(mem.entryAt??-Infinity)>3000){
+      const {x,y,z}=entry;
+      world.setPedCoordinatesNoOffset(1,x,y,z);
+      mem.entryAt=g.gameTimeMs();mem.travel.push({ms:mem.entryAt,vehicle,x,y,z,remaining:0,reason:'entrance elevation'});
+      return {action:'approach the marked door at street level'};
+     }
+     if(glide({x:entry.x,y:entry.y,z:entry.z-1},0))return {action:'walk to the marked entrance'};
+     return {action:'at marked entrance'};
+    }
+   }
   }
   // Parked at the place for a few seconds and the objective has not moved on: the script wants CJ out of the car
   // (SWEET1 waits for him to leave Sweet's Greenwood at each wall), as a player would get out at the marker.

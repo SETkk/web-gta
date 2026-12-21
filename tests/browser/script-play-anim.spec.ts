@@ -65,3 +65,29 @@ test('a script ped plays a named clip from ped.ifp and from a script animation b
  await expect.poll(()=>playing('BD_GF_WAVE'),{timeout:5000}).toBe(false);
  expect(errors).toEqual([]);
 });
+
+test('Pier 69 moves a scripted actor into the next scene trigger using the clip translation',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/');
+ await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click();
+ await endStoryMission(page);
+ const handle=await page.evaluate(()=>{
+  const g=(window as any).__game,m=g.missionForProfiling(),p=g.state().player.position;
+  return m.peds.create(4,'MALE01',{x:p.x+3,y:-p.z,z:p.y});
+ });
+ await page.waitForFunction(h=>!!(window as any).__game.missionForProfiling().peds.entity(h),handle);
+ const start=await page.evaluate(h=>{
+  const r=(window as any).__game.missionForProfiling().runtime;
+  r.world.setCharHeading(h,260);
+  const from=r.world.pedPosition(h);
+  r.world.givePedScriptedTask(h,{kind:'playAnim',animationName:'RYD_DIE_PT1',animationFile:'RYDER',
+   blendSpeed:1000,loop:false,lockX:true,lockY:true,keepLastFrame:false,time:-1,interruptable:true},0x0605);
+  return from;
+ },handle);
+ // SYN5 starts at (-1629.44,1422.65) and waits in a box centred on
+ // (-1626.6,1421.8). The ped must physically arrive, even between draws.
+ await page.waitForFunction(({h,from})=>{
+  const p=(window as any).__game.missionForProfiling().runtime.world.pedPosition(h);
+  return Math.abs(p.x-from.x-2.84)<1&&Math.abs(p.y-from.y+.85)<1;
+ },{h:handle,from:start},{timeout:12000});
+});

@@ -70,6 +70,35 @@ describe('the peds a script creates before the browser can load them',()=>{
   await settle(true);
   expect(seats).toEqual([[9,true],[9,false],[10,true],[10,false]]);
  });
+ test('a released random driver can receive the parking sequence and leave the car before reclamation',async()=>{
+  const {pool:peds,settle}=pool(),driver=peds.createRandomInCar(9,'driver');
+  expect(peds.releaseToPopulation(driver)).toBe(true);
+  expect(peds.rideOf(driver)).toEqual({vehicle:9,seat:'driver'});
+  await settle();
+  expect(peds.entity(driver)?.scripted).toBe(false);
+  peds.detachFromCar(driver,{x:1,y:2,z:3},undefined,101);
+  await settle();
+  const walker=peds.entity(driver)!;
+  expect(peds.handleOf(walker)).toBe(driver);
+  expect(walker.scripted).toBe(false);
+  walker.alive=false;
+  expect(peds.forgetIfGone(driver)).toBe(true);
+  expect(peds.count).toBe(0);
+ });
+ test('a released pedestrian remains addressable for a subsequent flee order until streamed out',async()=>{
+  const {pool:peds,settle}=pool();
+  const handle=peds.create(24,34,{x:1,y:2,z:3});
+  await settle();
+  const body=peds.entity(handle)!;
+  expect(peds.releaseToPopulation(handle)).toBe(true);
+  expect(body.scripted).toBe(false);
+  expect(peds.entity(handle)).toBe(body);
+  expect(peds.forgetIfGone(handle)).toBe(false);
+  body.alive=false;
+  expect(peds.forgetIfGone(handle)).toBe(true);
+  expect(peds.handleOf(body)).toBeUndefined();
+  expect(peds.count).toBe(0);
+ });
  test('a failed driver spawn releases its reserved seat',async()=>{
   const seats:[number,boolean][]=[];
   const {pool:peds,settle}=pool({fails:true,scriptDriverChanged:(vehicle,present)=>seats.push([vehicle,present])});

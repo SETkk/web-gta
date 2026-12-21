@@ -1,10 +1,12 @@
-import {test,expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
+import {expect} from '@playwright/test';
 import {writeFileSync} from 'node:fs';
 import {endStoryMission} from './freeRoam';
 test('ZERO1 original minigun defence reaches its reward and cleanup',async({page})=>{
- test.setTimeout(480000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:120000});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:90000});await endStoryMission(page);
- const before=await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling(),money=g.sim.money;m.runtime.loadAndLaunchMission(72);(window as any).__zero1Skip=setInterval(()=>{if(m.runtime.game.cutscene.running)g.skipCutscene?.();},250);return{money};});
- await page.waitForFunction(()=>{const g=(window as any).__game,m=g.missionForProfiling(),p=m.runtime.world.pedPosition(1);return m.runtime.active.some((s:any)=>s.thread.name==='ZERO1')&&m.playerControl&&g.weapons().inventory.weapon.id===38&&p.x<-2000;},undefined,{timeout:150000});
+ test.setTimeout(scenarioTimeout(480000));const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:scenarioTimeout(120000)});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:scenarioTimeout(90000)});await endStoryMission(page);
+ await recordScenario(page,72,'automated minigun aim');
+ const before=await page.evaluate(()=>{const g=(window as any).__game,m=g.missionForProfiling(),money=g.sim.money;m.runtime.loadAndLaunchMission(72);(window as any).__zero1Skip=setInterval(()=>{if(!(window as any).__recordScenario&&m.runtime.game.cutscene.running)g.skipCutscene?.();},250);return{money};});
+ await page.waitForFunction(()=>{const g=(window as any).__game,m=g.missionForProfiling(),p=m.runtime.world.pedPosition(1);return m.runtime.active.some((s:any)=>s.thread.name==='ZERO1')&&m.playerControl&&g.weapons().inventory.weapon.id===38&&p.x<-2000;},undefined,{timeout:scenarioTimeout(150000)});
  await page.evaluate(()=>clearInterval((window as any).__zero1Skip));await page.screenshot({path:'artifacts/zero1-minigun-handoff.png'});
  const timeline:any[]=[];let final:any,passedShot=false;
  for(let tick=0;tick<3000;tick++){

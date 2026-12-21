@@ -289,6 +289,7 @@ export interface Pedestrian {
   |ScriptArrestOrder
   /** CTaskSimpleRunNamedAnim: the clip (by its lower-case name) once its block has loaded, and how long it has run. */
   |{kind:'playAnim';clip:string;loop:boolean;hold:boolean;uninterruptable?:boolean;release:boolean;finishFade:boolean;remaining:number;started:boolean;elapsed:number;onClipFinished?:()=>void;cprInitialHealth?:number;
+   lockX?:boolean;lockY?:boolean;
    /** A patrol's clip at a point: the route goes on from the next point when it is over. */
    resume?:Extract<NonNullable<Pedestrian['order']>,{kind:'followRoute'}>}
   /** CTaskComplexEnterCar(…Timed): the car's script handle and seat, the time left before the ped is set in the seat,
@@ -4050,7 +4051,7 @@ export class WorldPedestrians {
     break;
    case 'playAnim':{
     const clip=order.name.toLowerCase(),own={kind:'playAnim' as const,clip,loop:order.loop,hold:order.keepLastFrame,uninterruptable:order.uninterruptable,release:!!order.release,
-     finishFade:!!order.finishFade,remaining:order.seconds,started:false,elapsed:0,onClipFinished:order.onClipFinished,
+     lockX:order.lockX,lockY:order.lockY,finishFade:!!order.finishFade,remaining:order.seconds,started:false,elapsed:0,onClipFinished:order.onClipFinished,
      cprInitialHealth:order.giveCPR?Math.fround(ped.health):undefined};
     ped.order=own;ped.flee=0;ped.loiter=false;
     const catalog=this.catalog;
@@ -4087,6 +4088,7 @@ export class WorldPedestrians {
     break;
    case 'threatScanner':ped.threatScanner={onFoot:order.onFoot,inCar:order.inCar,duringScriptTask:order.duringScriptTask};break;
    case 'decisionMaker':ped.decisionMaker=order.index;break;
+   case 'say':order.speak();break;
    case 'pickUpObject':order.take();break;
    case 'stayInSamePlace':this.setFlag(ped,'stayInSamePlace',order.state);break;
    case 'kindaStayInSamePlace':this.setFlag(ped,'kindaStayInSamePlace',order.state);break;
@@ -4483,6 +4485,7 @@ export class WorldPedestrians {
  }
  /** CLEAR_CHAR_TASKS: the primary task goes, leaving the default. */
  clearTasks(ped:Pedestrian){
+  ped.view.clearSecondary?.();
   clearScriptArrest(ped);
   ped.routeStop=undefined;
   // A named clip the task was running goes with it, and so does one held on its last frame.
@@ -4491,7 +4494,6 @@ export class WorldPedestrians {
   if(order?.kind==='sitting'&&/^seat_(down|idle|up)$/.test(ped.view.reactionName??''))ped.view.clearReaction();
   ped.heldScriptClip=undefined;ped.sequence=undefined;ped.goTo=undefined;ped.scriptWanders=false;ped.order=this.defaultOrder(ped);
  }
- /** Whether a script's own task still runs on the ped (the default stand is not one). */
  /** Whether the ped holds a task a script gave it. A dead ped holds none: CTaskComplexDie takes over its primary task,
   * and the scripted task's record is flushed (FINISHED_TASK). */
  hasScriptTask(ped:Pedestrian){return ped.health>0&&!!(ped.order&&!(ped.order.kind==='standStill'&&ped.order.isDefault)||ped.sequence||ped.goTo);}
@@ -4697,18 +4699,25 @@ export class WorldPedestrians {
  }
  /** CLEAR_LOOK_AT on the player: the look it was given ends. */
  clearPlayerLookAt(){this.playerLook=undefined;this.playerLookTarget=undefined;this.playerLookPoint=undefined;this.playerLookCorpse=false;}
- /** Whether the named animation is the reaction the ped is playing. */
- isPlayingAnim(ped:Pedestrian,animation:string){return (ped.view.reactionName??'').toLowerCase()===animation.toLowerCase();}
- /** How far through that animation the ped is, or nothing when it is playing something else. */
- animProgress(ped:Pedestrian,animation:string){return this.isPlayingAnim(ped,animation)?ped.view.reactionProgress:undefined;}
+ isPlayingAnim(ped:Pedestrian,animation:string){
+  const name=animation.toLowerCase();
+  return ped.view.reactionName?.toLowerCase()===name||ped.view.secondaryName===name;
+ }
+ animProgress(ped:Pedestrian,animation:string){
+  if(ped.view.secondaryName===animation.toLowerCase())return ped.view.secondaryProgress;
+  return this.isPlayingAnim(ped,animation)?ped.view.reactionProgress:undefined;
+ }
  /** Whether any ped other than `except` stands within `radius` of a native point (ARE_ANY_CHARS_NEAR_CHAR). */
  anyNear(at:{x:number;y:number;z:number},radius:number,except?:Pedestrian){
   return this.people.some(p=>{if(p===except)return false;const q=p.actor.player.position;return Math.hypot(q.x-at.x,-q.z-at.y,q.y-at.z)<radius;});
  }
  /** The named clip's total time in ms while the ped plays it. */
- animTotalTime(ped:Pedestrian,animation:string){if(!this.isPlayingAnim(ped,animation))return undefined;const name=ped.view.reactionName;return name?(ped.view.reactionDuration(name)??0)*1000:undefined;}
- /** A clip from a script's animation block, for a ped the host draws in a seat rather than on foot. */
- loadScriptAnimation(file:string,name:string){return this.catalog?.scriptAnimation(file,name)??Promise.resolve(undefined);}
+ animTotalTime(ped:Pedestrian,animation:string){
+  if(ped.view.secondaryName===animation.toLowerCase())return (ped.view.secondaryDuration??0)*1000;
+  if(!this.isPlayingAnim(ped,animation))return undefined;
+  const name=ped.view.reactionName;
+  return name?(ped.view.reactionDuration(name)??0)*1000:undefined;
+ }
  /** The combo a ped's fists swing: its fighting style's, once that style's clips are on its body, else UNARMED_1. */
  private fists(p:Pedestrian):{combo:string;clips:NpcMeleeClips}{
   const combo=fightingStyleCombo(p.fightingStyle??4),swings=MELEE_SWING_CLIPS[combo];
@@ -4723,7 +4732,7 @@ export class WorldPedestrians {
  setFightingStyle(p:Pedestrian,style:number,move:number){
   giveScriptMeleeAttack(p,style,move);
   const combo=fightingStyleCombo(style),swings=MELEE_SWING_CLIPS[combo],file=swings?.file;if(!file)return;
-  const load=(names:readonly string[])=>Promise.all(names.map(name=>this.loadScriptAnimation(file,name)));
+  const load=(names:readonly string[])=>Promise.all(names.map(name=>this.scriptAnimation(file,name)));
   void Promise.all([load([...swings.attacks,swings.ground]),load(swings.hits)]).then(([attacks,hits])=>{
    if(this.disposed)return;
    if(hits.every(clip=>clip!==undefined))this.fightingStyleHits.set(combo,hits);
@@ -6182,7 +6191,7 @@ export class WorldPedestrians {
     const melee=this.catalog?.nightstick?.melee,fight={combo:'BBALLBAT',move:stage,group:melee?.file,hits:melee?.hits};
     // The group answers only a CEventDamage the player took (MakeGroupRespondToPlayerTakingDamage).
     // The cop's fight task is the source (CEventDamage::ComputeDamageAnim's combo branch), as a street ped's fists are.
-    if(this.damagesPlayer(p,WEAPON.nightstick)&&this.sim.damagePlayer(npcPunchDamage(damage,p.attackMult),false,{weapon:WEAPON.nightstick,from,attackerHandle:p.collider.handle,fight,friendly:this.friendlyWithPlayer(p)})){
+    if(this.damagesPlayer(p,WEAPON.nightstick)&&this.sim.damagePlayer(npcPunchDamage(damage,p.attackMult),false,{weapon:WEAPON.nightstick,from,attackerHandle:p.collider.handle,fight,friendly:this.friendlyWithPlayer(p)},{ped:p})){
      this.defendPlayer(p);
      this.onMeleeHit?.({...this.sim.player.position},false);
     }
@@ -6211,7 +6220,7 @@ export class WorldPedestrians {
     const q=p.actor.player.position,from={x:q.x,z:q.z};this.onThreat?.(p,{...q});
     const fight=heldMelee?{combo,move:stage,group:heldMelee.melee!.file,hits:heldMelee.melee!.hits}:{combo,move:stage,group:MELEE_SWING_CLIPS[combo].file,hits:this.fightingStyleHits.get(combo)};
     if(foe){this.strikeFoe(p,foe,fight,damage,weaponType);return;}
-    if(this.damagesPlayer(p,weaponType)&&this.sim.damagePlayer(npcPunchDamage(damage,p.attackMult),false,{weapon:weaponType,from,attackerHandle:p.collider.handle,fight,friendly:this.friendlyWithPlayer(p)})){
+    if(this.damagesPlayer(p,weaponType)&&this.sim.damagePlayer(npcPunchDamage(damage,p.attackMult),false,{weapon:weaponType,from,attackerHandle:p.collider.handle,fight,friendly:this.friendlyWithPlayer(p)},{ped:p})){
      this.defendPlayer(p);
      this.onMeleeHit?.({...this.sim.player.position},false);
     }
@@ -6257,7 +6266,7 @@ export class WorldPedestrians {
      const weaponType=p.weapon?.info.type??WEAPON.pistol,damage=NATIVE_PISTOL_WHIP_STAGE.damage;
      const fight={combo:'UNARMED',move:1 as NpcMeleeMove,group:undefined,hits:undefined};
      if(foe)this.strikeFoe(p,foe,fight,damage,weaponType);
-     else if(this.playerOnFoot()&&this.damagesPlayer(p,weaponType)&&this.sim.damagePlayer(npcPunchDamage(damage,p.attackMult),false,{weapon:weaponType,from:{x:state.position.x,z:state.position.z},attackerHandle:p.collider.handle,fight,friendly:this.friendlyWithPlayer(p)})){
+     else if(this.playerOnFoot()&&this.damagesPlayer(p,weaponType)&&this.sim.damagePlayer(npcPunchDamage(damage,p.attackMult),false,{weapon:weaponType,from:{x:state.position.x,z:state.position.z},attackerHandle:p.collider.handle,fight,friendly:this.friendlyWithPlayer(p)},{ped:p})){
       this.defendPlayer(p);this.onMeleeHit?.({...this.sim.player.position},false);
      }
     }
@@ -6582,7 +6591,7 @@ export class WorldPedestrians {
     const shot=this.bulletLine(muzzle,direction,lineLength,{isShootThrough:this.isShootThrough,excludeCollider:p.collider,excludeBody:p.body});
     // FireInstantHit includes car tyres for every shooter: a wheel sphere before the hit takes the round.
     const reach=shot?.timeOfImpact??lineLength,tyre=bulletTyreHit(cars,muzzle,direction,reach);
-    const hitPlayer=(damage:number,type:number,piece:number)=>{if(!this.damagesPlayer(p,type))return false;const accepted=this.sim.damagePlayer(damage,false,{weapon:type,from:{x:muzzle.x,z:muzzle.z},attackerHandle:p.collider.handle,piece,friendly:this.friendlyWithPlayer(p)});this.defendPlayer(p);return accepted;};
+    const hitPlayer=(damage:number,type:number,piece:number)=>{if(!this.damagesPlayer(p,type))return false;const accepted=this.sim.damagePlayer(damage,false,{weapon:type,from:{x:muzzle.x,z:muzzle.z},attackerHandle:p.collider.handle,piece,friendly:this.friendlyWithPlayer(p)},{ped:p});this.defendPlayer(p);return accepted;};
     const seated=this.seatedShot?.(muzzle,direction,lineLength,p.body,shot?.collider.parent(),{distance:tyre?.t??reach,tyre:!!tyre,playerHit:hitPlayer,shooter:p});
     const end=muzzle.clone().addScaledVector(direction,seated?.t??tyre?.t??reach);p.flash=.06;
     // SetUpPelletCol (iOS 0x100499000): a shotgun's pellet lines (eight for the SPAS 12, fifteen otherwise) spread with
@@ -8045,6 +8054,14 @@ export class WorldPedestrians {
    const controls={x:0,y:gunMoveControl?(gunBackup?-1:0):speed>.05?-1:0,cameraYaw:state.heading,walk:target<=p.walkSpeed,sprint:target>=(p.runSpeed+p.sprintSpeed)/2,jump:false,gunMove:gunMoveControl};
    const hitShift=gettingHit&&p.down===0&&!p.air&&!p.drowning?p.view.hitForwardShift(dt):undefined;
    const strikeStep=!gettingHit&&p.down===0&&!p.air&&!p.drowning?p.view.meleeForwardStep(dt):undefined;
+   // A locked root axis moves the ped through the ordinary collision
+   // controller. SYN5 checks the position reached by RYD_DIE_PT1.
+   const anim=p.order;
+   if(anim?.kind==='playAnim'&&(anim.lockX||anim.lockY)&&p.view.reactionName===anim.clip&&
+      !gettingHit&&p.down===0&&!p.air&&!p.drowning){
+    const motion=p.view.scriptedReactionMotion(dt,!!anim.lockX,!!anim.lockY);
+    if(motion)p.animShift=pedReactionMotion(motion,state.heading);
+   }
    const steppedControls=p.view.step(dt,controls,p.actor);
    // CTaskSimpleGunControl close-range backup extracts root motion from GUNMOVE_BWD in actor space.
    if(gunMoveControl&&gunBackup&&!gettingHit&&p.down===0&&!p.air&&!p.drowning&&steppedControls.animationMotion){

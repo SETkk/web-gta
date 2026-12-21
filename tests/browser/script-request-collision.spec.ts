@@ -222,3 +222,38 @@ test('mission actor placement uses remote terrain only when the script permits l
  expect((await get()).requests).toHaveLength(1);
  expect(await height()).toBeGreaterThan(14);
 });
+
+test('CASIN10 reads the taxi spawn flag across model loading, then live collision after WAIT',async({page})=>{
+ test.setTimeout(120000);
+ await start(page);
+ const taxi=[3,51,0],second=[3,52,0];
+ const code=[
+  ...op('CREATE_CAR',5,420&255,420>>8,...float(2499),...float(-1665),...float(13.5),...taxi),
+  ...op('CREATE_CAR',5,405&255,405>>8,...float(2506),...float(-1665),...float(13.5),...second),
+  ...op('IS_CAR_WAITING_FOR_WORLD_COLLISION',...second),
+  ...op('IS_CAR_WAITING_FOR_WORLD_COLLISION',...taxi),
+ ];
+
+ code.push(...op('WAIT',5,0xd0,7));
+ const resumed=code.length;
+ code.push(...op('IS_CAR_WAITING_FOR_WORLD_COLLISION',...taxi),...op('WAIT',1,0x60,0xea,0,0));
+ await page.evaluate(code=>{
+  const w=window as any,m=w.__game.missionForProfiling(),spawn=m.world.spawnScriptVehicle.bind(m.world);
+  const barrier=new Promise<void>(resolve=>{w.resumeVehicle=resolve;});
+  m.world.spawnScriptVehicle=async(model:number,...args:unknown[])=>{
+   if(model===405)await barrier;
+   return spawn(model,...args);
+  };
+  w.taxiThread=m.runtime.start(0,[],{mission:true,space:Uint8Array.from(code)}).thread;
+ },code);
+ await page.waitForFunction(()=>{
+  const m=(window as any).__game.missionForProfiling(),h=m.runtime.missionLocals.getInt32(51*4,true);
+  return m.vehicles.entity(h)&&!m.runtime.world.vehicleIsWaitingForWorldCollision(h);
+ },undefined,{timeout:30000});
+ await page.evaluate(()=>{(window as any).resumeVehicle();});
+ await page.waitForFunction(ip=>(window as any).taxiThread.ip>=ip,resumed);
+ const flags=await page.evaluate(()=>({ip:(window as any).taxiThread.ip,waiting:(window as any).taxiThread.condition}));
+ expect(flags).toEqual({ip:resumed,waiting:true});
+ await page.waitForFunction(ip=>(window as any).taxiThread.ip>ip,resumed);
+ expect(await page.evaluate(()=>(window as any).taxiThread.condition)).toBe(false);
+});

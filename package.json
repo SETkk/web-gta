@@ -8,6 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
+    "compare:apk": "node scripts/research/compare-apk-missions.mjs",
+    "test:behavior": "node scripts/research/verify-mission-behavior.mjs",
     "test:browser": "node scripts/test-browser.mjs",
     "test:production": "BASE_PATH=/web-gta/ npm run build && node scripts/verify-pages.mjs",
     "port": "node scripts/port/pipeline.mjs"

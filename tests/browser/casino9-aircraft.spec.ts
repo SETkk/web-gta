@@ -1,4 +1,5 @@
-import {expect,test} from '@playwright/test';
+import {expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
 import {STAT_CITY_UNLOCKED,STAT_FLYING_SKILL,STAT_PROGRESS_MADE,STAT_RESPECT_MISSION} from '../../src/engine/ScmGameState';
 import {endStoryMission} from './freeRoam';
 
@@ -6,12 +7,13 @@ for(const skipBoarding of [false,true]){
 const title=skipBoarding?'CASINO9 restores cabin controls after skipping the boarding scenes'
  :'CASINO9 runs the offshore boarding, cabin and return flight through mission pass';
 test(title,async({page},testInfo)=>{
- test.setTimeout(180000);
+ test.setTimeout(scenarioTimeout(180000));
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  await page.goto('/');
  await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:60000});
  await endStoryMission(page);
  const statIds={city:STAT_CITY_UNLOCKED,flying:STAT_FLYING_SKILL,progress:STAT_PROGRESS_MADE,respect:STAT_RESPECT_MISSION};
+ if(!skipBoarding)await recordScenario(page,91,'Staged flight positions and cabin kills via killPed with original boarding and return triggers');
  const initial=await page.evaluate(({city,flying,progress,respect})=>{
   const game=(window as any).__game,{runtime}=game.missionForProfiling();
   runtime.game.stats.set(city,3);
@@ -23,7 +25,7 @@ test(title,async({page},testInfo)=>{
 
  const inspect=()=>page.evaluate(()=>{
   const game=(window as any).__game,mission=game.missionForProfiling(),{runtime}=mission;
-  if(runtime.game.cutscene.running)game.skipCutscene();
+  if(!(window as any).__recordScenario&&runtime.game.cutscene.running)game.skipCutscene();
   const thread=runtime.active.find(({thread}:any)=>thread.name==='CASINO9')?.thread;
   const local=(i:number)=>thread?.locals.getInt32(i*4,true)??0;
   const point=(i:number)=>thread?.locals.getFloat32(i*4,true)??0;
@@ -39,7 +41,7 @@ test(title,async({page},testInfo)=>{
    following:state.following&&{enabled:state.following.enabled,failures:state.following.failures,y:state.following.region.y},
    gaveUp:mission.snapshot().gaveUp,skipped:mission.snapshot().skipped};
  });
- await expect.poll(async()=>{const state=await inspect();return state.control&&state.offset>=710&&state.bike>0;},{timeout:45000}).toBe(true);
+ await expect.poll(async()=>{const state=await inspect();return state.control&&state.offset>=710&&state.bike>0;},{timeout:scenarioTimeout(45000)}).toBe(true);
  // Stage the drive to the airfield and the long flight. The script runs the intercept and boarding.
  await page.evaluate(()=>(window as any).__game.missionForProfiling().runtime.world.setPedCoordinates(1,1707.828,1606.639,9.055));
  await expect.poll(async()=>(await inspect()).plane).toBeGreaterThan(0);

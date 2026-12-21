@@ -38,6 +38,7 @@ function world<K extends keyof ScmWorldCommands>(thread:ScmThread,i:ScmInstructi
  if(!adapter)throw new MissingWorldAdapter(i.offset,i.opcode&0x7fff,i.name,`world adapter lacks ${method}`);
  return adapter as NonNullable<ScmWorldCommands[K]>;
 }
+export {world as requireScmWorldAdapter};
 const negated=(i:ScmInstruction)=>!!(i.opcode&0x8000);
 /** The conversations of peds deleted since (CPed::~CPed's RemoveConversationForPed), where the host can tell. */
 const releaseGoneConversations=(t:ScmThread,i:ScmInstruction)=>{const exists=t.host?.world?.pedExists;if(exists)game(t,i).conversations.releaseGone(handle=>exists(handle));};
@@ -2560,7 +2561,7 @@ const handlers:Record<string,ScmCommandHandler>={
  SET_CAR_AS_MISSION_CAR:(t,p,i)=>{world(t,i,'setCarAsMissionCar')(t.readInt(p[0]));},
  SET_CAR_LIGHTS_ON:(t,p,i)=>{world(t,i,'setCarLightsOn')(t.readInt(p[0]),bool(t,p[1]));},
  SWAP_NEAREST_BUILDING_MODEL:(t,p,i)=>{world(t,i,'swapNearestBuildingModel')(t.readFloat(p[0]),t.readFloat(p[1]),t.readFloat(p[2]),t.readFloat(p[3]),model(t,i,p[4]),model(t,i,p[5]));},
- TASK_SAY:(t,p,i)=>{world(t,i,'taskSay')(t.readInt(p[0]),t.readInt(p[1]));},
+ TASK_SAY:(t,p,i)=>{scriptedTask(t,i,t.readInt(p[0]),{kind:'say',phrase:t.readInt(p[1])});},
  EXPLODE_CAR_IN_CUTSCENE_SHAKE_AND_BITS:(t,p,i)=>{world(t,i,'explodeCarInCutsceneShakeAndBits')(t.readInt(p[0]),bool(t,p[1]),bool(t,p[2]),bool(t,p[3]));},
  BOAT_STOP:(t,p,i)=>{world(t,i,'boatStop')(t.readInt(p[0]));},
  SET_TIMER_BEEP_COUNTDOWN_TIME:(t,p,i)=>{game(t,i).onscreenTimer.setClockBeepCountdownSecs(t.globalOffset(p[0]),t.readInt(p[1]));},

@@ -192,6 +192,12 @@ describe('the tasks a script gives a ped',()=>{
   const task=(time:number):ScmScriptedTask=>({kind:'playAnim',animationName:'IDLE_chat',animationFile:'PED',blendSpeed:4,loop:false,lockX:false,lockY:false,keepLastFrame:true,time,interruptable:true});
   expect(scriptedPedOrder(task(-1),world({}))).toEqual({kind:'playAnim',file:'PED',name:'IDLE_chat',loop:false,keepLastFrame:true,seconds:Infinity});
   expect(scriptedPedOrder(task(2500),world({}))).toMatchObject({seconds:2.5});
+  const clip=task(-1);
+  if(clip.kind!=='playAnim')throw Error('Expected a named animation');
+  for(const [lockX,lockY] of [[true,false],[false,true],[true,true]]){
+   const order=scriptedPedOrder({...clip,lockX,lockY},world({}));
+   expect(order?.kind==='playAnim'&&[!!order.lockX,!!order.lockY]).toEqual([lockX,lockY]);
+  }
  });
 
  test('looking at a ped is the trigger task, which needs the ped to exist',()=>{

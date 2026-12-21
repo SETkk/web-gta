@@ -79,7 +79,7 @@ function strike(sim:Simulation,car:Striker,at:V,hooks:PlayerCarHitHooks):PlayerC
  const hurt=(sim.knockdown===0||trainKills)&&(rammed||intensity>PLAYER_CAR_HURT_INTENSITY);
  if(hurt){
   const from={x:at.x-linvel.x,z:at.z-linvel.z};
-  sim.damagePlayer(rammed&&isTrain(car)?150:PLAYER_CAR_DAMAGE,false,{weapon:WEAPON.rammedByCar,from,fall:true});
+  sim.damagePlayer(rammed&&isTrain(car)?150:PLAYER_CAR_DAMAGE,false,{weapon:WEAPON.rammedByCar,from,fall:true},{car});
   if(rammed){
    // KillPedWithCar's non-lethal branch: the ped takes 0.75 of the car's speed unless it hit a
    // wall, and the car is pushed back along the line between them.

@@ -1,4 +1,5 @@
-import {test,expect} from '@playwright/test';
+import {test,recordScenario,scenarioTimeout} from './recordScenario';
+import {expect} from '@playwright/test';
 import {writeFileSync} from 'node:fs';
 import {endStoryMission} from './freeRoam';
 import {missionBotTick} from './missionBot';
@@ -15,15 +16,16 @@ function firingCheckpoint(handle:number,radii:number[]){
 }
 
 test('SYN6 original RPG combat reaches mission passed, rewards and cleanup',async({page})=>{
- test.setTimeout(300000);const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:120000});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:90000});await endStoryMission(page);
+ test.setTimeout(scenarioTimeout(300000));const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto('/');await page.getByRole('button',{name:'Explore San Andreas',exact:true}).click({timeout:scenarioTimeout(120000)});await page.waitForFunction(()=>(window as any).__game?.state()?.player?.grounded===true,undefined,{timeout:scenarioTimeout(90000)});await endStoryMission(page);
+ await recordScenario(page,62,'player travel, health/wanted and RPG aim');
  const before=await page.evaluate(()=>{const g=(window as any).__game,r=g.missionForProfiling().runtime,before={money:g.sim.money,respect:r.game.stats.get(224)};r.loadAndLaunchMission(62);return before;});
- await page.waitForFunction(()=>{const t=(window as any).__game.missionForProfiling().runtime.active.find((s:any)=>s.thread.name==='SYN6')?.thread;return t?.locals.getInt32(84*4,true)===-13;},undefined,{timeout:120000});
+ await page.waitForFunction(()=>{const t=(window as any).__game.missionForProfiling().runtime.active.find((s:any)=>s.thread.name==='SYN6')?.thread;return t?.locals.getInt32(84*4,true)===-13;},undefined,{timeout:scenarioTimeout(120000)});
  // Only CJ moves: the original debug approach and stair trigger preserve creation/pickup/blip order.
  await page.evaluate(()=>{const w=(window as any).__game.missionForProfiling().runtime.world;w.loadScene(-1704.324,637.513,23.896);w.setPedCoordinates(1,-1704.324,637.513,23.896);});
- await page.waitForFunction(()=>{const t=(window as any).__game.missionForProfiling().runtime.active.find((s:any)=>s.thread.name==='SYN6')?.thread;return t?.locals.getInt32(60*4,true)===0;},undefined,{timeout:30000});
+ await page.waitForFunction(()=>{const t=(window as any).__game.missionForProfiling().runtime.active.find((s:any)=>s.thread.name==='SYN6')?.thread;return t?.locals.getInt32(60*4,true)===0;},undefined,{timeout:scenarioTimeout(30000)});
  await page.evaluate(()=>(window as any).__game.missionForProfiling().runtime.world.setPedCoordinates(1,-1683.820,686.513,23.969));
- await page.waitForFunction(()=>{const g=(window as any).__game,r=g.missionForProfiling().runtime,t=r.active.find((s:any)=>s.thread.name==='SYN6')?.thread;r.world.setPedHealth(1,100);if(r.game.cutscene.running)g.skipCutscene?.();return t?.locals.getInt32(60*4,true)===8;},undefined,{timeout:60000});
+ await page.waitForFunction(()=>{const g=(window as any).__game,r=g.missionForProfiling().runtime,t=r.active.find((s:any)=>s.thread.name==='SYN6')?.thread;r.world.setPedHealth(1,100);if(!(window as any).__recordScenario&&r.game.cutscene.running)g.skipCutscene?.();return t?.locals.getInt32(60*4,true)===8;},undefined,{timeout:scenarioTimeout(60000)});
  await page.evaluate(()=>(window as any).__game.missionForProfiling().runtime.world.setPedCoordinates(1,-1688.860,695.308,29.345));
  await page.waitForFunction(()=>{const t=(window as any).__game.missionForProfiling().runtime.active.find((s:any)=>s.thread.name==='SYN6')?.thread;return t?.locals.getInt32(65*4,true)===2;},undefined,{timeout:15000});
  await page.evaluate(()=>(window as any).__game.missionForProfiling().runtime.world.setPedCurrentWeapon(1,35));
@@ -33,7 +35,7 @@ test('SYN6 original RPG combat reaches mission passed, rewards and cleanup',asyn
  await page.evaluate(`window.__syn6FiringCheckpoint=${firingCheckpoint.toString()}`);
  const setup=await page.evaluate(()=>{
   const g=(window as any).__game,r=g.missionForProfiling().runtime,t=r.active.find((s:any)=>s.thread.name==='SYN6').thread,h=t.locals.getInt32(149*4,true);
-  const player=(window as any).__syn6FiringCheckpoint(h,[35,45,25]);
+  const player=(window as any).__syn6FiringCheckpoint(h,[20,25,35,45]);
   if(!player)throw new Error('No grounded clear firing checkpoint');
   r.world.setPedCoordinatesDontWarpGang(1,player.x,player.y,player.z);
   return{handle:h,health:r.world.vehicleHealth(h),appearance:r.world.vehicleAppearance(h),ammo:r.world.pedWeaponAmmo(1,35),player};
@@ -44,16 +46,24 @@ test('SYN6 original RPG combat reaches mission passed, rewards and cleanup',asyn
  const timeline:any[]=[];let hit:any,aimHeld=true,launched=false;
  for(let tick=0;tick<600;tick++){
   await page.waitForTimeout(100);
-  const state=await page.evaluate(h=>{
+  const state=await page.evaluate(({h,reposition})=>{
    const g=(window as any).__game,m=g.missionForProfiling(),r=m.runtime;r.world.setPedHealth(1,100);g.setWantedLevel(0);
+   // Reacquire from a clear firing position after a miss. The
+   // helicopter stays on its recording and the RPG still has to hit it.
+   if(reposition&&!g.weapons().projectiles.length&&r.world.pedWeaponAmmo(1,35)>0&&
+      r.world.vehicleHealth(h)>700&&!g.state().terrainHold){
+    const point=(window as any).__syn6FiringCheckpoint(h,[20,25,35]);
+    if(point)r.world.setPedCoordinatesDontWarpGang(1,point.x,point.y,point.z);
+   }
    const action=(window as any).__missionBotTick(.1);
    return{action,health:r.world.vehicleHealth(h),weapon:r.world.vehicleLastWeaponDamage(h),player:r.world.vehicleWasDamagedByPed(h,1),ammo:r.world.pedWeaponAmmo(1,35),launched:g.weapons().projectiles.some((p:any)=>p.weapon===35&&p.byPlayer),skipped:m.snapshot().skipped,gaveUp:m.snapshot().gaveUp};
-  },setup.handle);
+  },{h:setup.handle,reposition:tick>0&&tick%40===0});
   timeline.push({tick,...state});launched||=state.launched;
   const aim=!!state.action?.aimRpg;if(aim!==aimHeld){if(aim)await page.mouse.down({button:'right'});else await page.mouse.up({button:'right'});aimHeld=aim;}
   if(state.health<=700&&state.player&&state.weapon===51){hit=state;break;}
  }
  await page.mouse.up({button:'right'});await page.screenshot({path:'artifacts/syn6-rpg-hit.png'});
+ if(!hit)writeFileSync('artifacts/syn6-rpg-miss.json',JSON.stringify({setup,timeline,errors}));
  expect(launched).toBe(true);expect(hit,'the original helicopter receives a player-attributed RPG blast').toBeDefined();expect(hit.ammo).toBeLessThan(setup.ammo);expect(hit.skipped).toEqual([]);expect(hit.gaveUp).toEqual([]);
  // Finish through the live rifle simulation, moving to another firing position if the helicopter leaves this one.
  const finish:any[]=[];let final:any;

@@ -29,3 +29,19 @@ test('a hit the armour soaks up whole is no health lost, so the weapon is not ke
  hurt(sim,10,{weapon:31});expect(sim.lastWeaponDamage).toBe(-1);
  expect(sim.player.health).toBe(100);
 });
+
+test('player attacker attribution outlives the damage event and resets on an environmental hit',()=>{
+ const sim=player(),ped={},car={};
+ const damage=Simulation.prototype.damagePlayer;
+ damage.call(sim,10,false,{weapon:22},{ped});
+ sim.damageEvents.length=0;
+ expect(sim.lastDamageSource?.ped).toBe(ped);
+ sim.playerCanBeDamaged=false;
+ expect(damage.call(sim,10,false,{weapon:49},{car})).toBe(false);
+ expect(sim.lastDamageSource?.ped).toBe(ped);
+ sim.playerCanBeDamaged=true;
+ damage.call(sim,10,false,{weapon:49},{car});
+ expect(sim.lastDamageSource?.car).toBe(car);
+ hurt(sim,10,{weapon:54});
+ expect(sim.lastDamageSource).toBeUndefined();
+});

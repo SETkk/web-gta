@@ -1,4 +1,5 @@
-import {test,expect,type Page} from '@playwright/test';
+import {expect,type Page} from '@playwright/test';
+import {test,recordScenario,finishScenario} from './recordScenario';
 
 const airstripSave={
  version:1,cityUnlocked:3,ownedProperties:[['3411,20245',80000]],propertyOffers:[['3411,20245',4]],
@@ -165,6 +166,7 @@ test('the final skydive graduation survives a reload and its contact marker laun
   const {active,globals}=(window as any).__game.missionForProfiling().runtime;
   return globals.getInt32(593*4,true)===4&&active.some(({thread}:any)=>thread.name==='DESERT');
  });
+ await recordScenario(page,83,'Airstrip save with nine lessons complete, staged contact approach and keyboard skydive');
  await enterSchool(page);
  await page.waitForFunction(()=>!(window as any).__game.missionForProfiling().runtime.game.displayHud);
  await page.keyboard.down('Shift');
@@ -218,6 +220,7 @@ test('the final skydive graduation survives a reload and its contact marker laun
   const mission=(window as any).__game.missionForProfiling();
   return mission.playerControl&&!mission.playerOnAMission();
  },undefined,{timeout:15000});
+ await finishScenario(page);
  const startNextMission=async()=>{
   const {position}=earned.story;
   await approachMarker(page,position.x,position.y,position.z+4);
